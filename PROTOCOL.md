@@ -66,7 +66,7 @@ A task has these fields. Only `key` is required.
 
 | Field | Meaning |
 | --- | --- |
-| `key` | Unique within the source and stable across updates. Dismissals and row identity depend on it. |
+| `key` | Unique within the source and stable across updates. Dismissals and row identity depend on it. Another source's task in the same section with the same key is the same row (see [Sections](#sections)). |
 | `title` | The row's first line. Empty shows a muted "Loading…", for a title you are still fetching. |
 | `url` | Opened when the row is clicked. |
 | `due` | When the task is due. Sorts the list and shows as "due 3 Feb" on a row with no readouts. |
@@ -155,6 +155,8 @@ A task with a `section` is listed under that heading below the main list, newest
 - `fixed`: a fixed section shows in full and never scrolls, and goes below the scrolling sections. Others share the panel's height with the main list and scroll.
 
 Sections from different sources with the same `name` are one section; the definition from the source with the lowest `id` wins.
+
+Tasks from different sources with the same `section` and `key` are one row: the one with the newest `created` shows, unless it is dismissed. A source can carry on another source's row this way, such as a deploy following the pull request it ships.
 
 ### The empty and signed-out states
 

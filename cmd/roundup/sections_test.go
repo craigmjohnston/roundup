@@ -53,6 +53,34 @@ func TestStateSections(t *testing.T) {
 		assertSections(t, &s, "## Mine", "b", "a")
 	})
 
+	t.Run("shows the newest created of tasks that share a section and key across sources", func(t *testing.T) {
+		var s state
+		s.Snapshot("authored", []task.Task{sec("authored", "acme/widgets#5", "Pull requests", 1), sec("authored", "acme/widgets#6", "Pull requests", 2)})
+		s.Snapshot("deploys", []task.Task{sec("deploys", "acme/widgets#5", "Pull requests", 3)})
+		assertSections(t, &s, "## Pull requests", "acme/widgets#5", "acme/widgets#6")
+		if got := s.sections[0].tasks[0].Source; got != "deploys" {
+			t.Errorf("want the deploys task shown, got %s", got)
+		}
+	})
+
+	t.Run("keeps tasks with the same key in different sections apart", func(t *testing.T) {
+		var s state
+		s.Snapshot("x", []task.Task{sec("x", "a", "One", 1)})
+		s.Snapshot("y", []task.Task{sec("y", "a", "Two", 2)})
+		assertSections(t, &s, "## One", "a", "## Two", "a")
+	})
+
+	t.Run("shows the older task again when the newer one with its key is dismissed", func(t *testing.T) {
+		var s state
+		s.Snapshot("x", []task.Task{sec("x", "a", "Mine", 1)})
+		s.Snapshot("y", []task.Task{sec("y", "a", "Mine", 2)})
+		s.Dismiss(sec("y", "a", "Mine", 2))
+		assertSections(t, &s, "## Mine", "a")
+		if got := s.sections[0].tasks[0].Source; got != "x" {
+			t.Errorf("want the task from x shown, got %s", got)
+		}
+	})
+
 	t.Run("leaves out a section with no tasks", func(t *testing.T) {
 		var s state
 		s.Snapshot("x", []task.Task{{Key: "m", Source: "x"}})
