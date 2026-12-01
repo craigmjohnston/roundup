@@ -171,15 +171,11 @@ func (s *state) loadedAny() bool {
 func (s *state) rebuild() {
 	s.tasks = nil
 	byName := map[string][]task.Task{}
-	for _, src := range s.sources {
-		for _, t := range src.tasks {
-			switch {
-			case s.dismissed.Has(t):
-			case t.Section == "":
-				s.tasks = append(s.tasks, t)
-			default:
-				byName[t.Section] = append(byName[t.Section], t)
-			}
+	for _, t := range s.visible() {
+		if t.Section == "" {
+			s.tasks = append(s.tasks, t)
+		} else {
+			byName[t.Section] = append(byName[t.Section], t)
 		}
 	}
 	slices.SortFunc(s.tasks, s.sort.compare)
@@ -194,6 +190,24 @@ func (s *state) rebuild() {
 		slices.SortFunc(tasks, compareNewest)
 		s.sections = append(s.sections, section{heading: name, fixed: defs[name].Fixed, tasks: tasks})
 	}
+}
+
+// visible is the tasks not dismissed; of those sharing a section and key across sources, only the newest created shows.
+func (s *state) visible() []task.Task {
+	type slot struct{ section, key string }
+	shown := map[slot]task.Task{}
+	for _, src := range s.sources {
+		for _, t := range src.tasks {
+			if s.dismissed.Has(t) {
+				continue
+			}
+			at := slot{t.Section, t.Key}
+			if cur, ok := shown[at]; !ok || compareNewest(t, cur) < 0 {
+				shown[at] = t
+			}
+		}
+	}
+	return slices.Collect(maps.Values(shown))
 }
 
 // scrollingRows flattens the sections that share the panel's space with the main list into list rows.
