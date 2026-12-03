@@ -18,6 +18,8 @@ const reviewsSource = "github-reviews"
 type Reviews struct {
 	// BotLogins are accounts that act for automation but appear as ordinary users.
 	BotLogins []string
+	// ExcludeBranchPrefixes hide pull requests whose head branch starts with any of them.
+	ExcludeBranchPrefixes []string
 
 	baseURL  string
 	token    func(ctx context.Context) (string, error)
@@ -68,7 +70,8 @@ func (r *Reviews) poll(ctx context.Context, token string) ([]task.Task, error) {
 	if err != nil {
 		return nil, fmt.Errorf("searching reviewed pull requests: %w", err)
 	}
-	reviewed = fresh(reviewed, now)
+	requested = withoutBranches(requested, r.ExcludeBranchPrefixes, func(pr pullRequest) string { return pr.HeadRefName })
+	reviewed = withoutBranches(fresh(reviewed, now), r.ExcludeBranchPrefixes, func(pr pullRequest) string { return pr.HeadRefName })
 	if err := r.loadThreads(ctx, token, reviewed); err != nil {
 		return nil, fmt.Errorf("loading review threads: %w", err)
 	}

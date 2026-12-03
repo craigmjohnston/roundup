@@ -17,6 +17,13 @@ func fresh(prs []pullRequest, now time.Time) []pullRequest {
 	return slices.DeleteFunc(slices.Clone(prs), func(pr pullRequest) bool { return pr.UpdatedAt.Before(cutoff) })
 }
 
+// withoutBranches drops pull requests whose head branch starts with any of the prefixes.
+func withoutBranches[PR any](prs []PR, prefixes []string, branch func(PR) string) []PR {
+	return slices.DeleteFunc(prs, func(pr PR) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(branch(pr), p) })
+	})
+}
+
 // buildTasks turns the two searches' pull requests into tasks, one per pull request.
 // A personal review request takes precedence over an unanswered reply.
 func buildTasks(viewer string, bots []string, requested, reviewed []pullRequest) []task.Task {
