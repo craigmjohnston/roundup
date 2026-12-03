@@ -268,6 +268,23 @@ func TestAuthoredRun_Polling(t *testing.T) {
 		equalStrings(t, []string{"widgets#2"}, details(updates)[0])
 		f.read(func() { equalStrings(t, []string{"AP_02"}, f.details[0]) })
 	})
+
+	t.Run("drops pull requests from an excluded branch prefix", func(t *testing.T) {
+		f := newAuthoredAPI(t)
+		f.with(func() {
+			prototype, feature := openPR(1), openPR(2)
+			prototype.HeadRefName, feature.HeadRefName = "prototype/ask-bar", "ask-bar"
+			f.open = []authoredPR{prototype, feature}
+		})
+		a := newAuthored(f, time.Hour)
+		a.ExcludeBranchPrefixes = []string{"prototype/"}
+		r := startAuthored(t, a)
+		waitFor(t, "an update", func() bool { return r.updateCount() >= 1 })
+		updates := r.stop(t)
+
+		equalStrings(t, []string{"widgets#2"}, details(updates)[0])
+		f.read(func() { equalStrings(t, []string{"AP_02"}, f.details[0]) })
+	})
 }
 
 func TestAuthoredRun_Failures(t *testing.T) {

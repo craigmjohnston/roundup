@@ -283,6 +283,28 @@ func TestReviewsRun_Polling(t *testing.T) {
 		assertTasks(t, []apiRequest{{withCutoff(requestedSearch, time.Time{}), "cursor1", "Bearer secret"}}, reqs[1:2])
 	})
 
+	t.Run("drops pull requests from an excluded branch prefix in both searches", func(t *testing.T) {
+		f := newFakeAPI(t)
+		prototype := newPR(7, "sam").requestedFrom(user(me), t1)
+		prototype.HeadRefName = "prototype/ask-bar"
+		feature := newPR(8, "sam").requestedFrom(user(me), t2)
+		feature.HeadRefName = "ask-bar"
+		answered := newPR(9, "sam").withReview("COMMENTED")
+		answered.HeadRefName = "prototype/tray"
+		f.set(requestedSearch, []pullRequest{prototype, feature})
+		f.set(repliesSearch, []pullRequest{answered})
+		src := newSource(f, staticToken, 5*time.Millisecond)
+		src.ExcludeBranchPrefixes = []string{"prototype/"}
+		r := startSource(t, src)
+		waitFor(t, "an update", func() bool { return r.updateCount() >= 1 })
+
+		updates := r.stop(t)
+		assertTasks(t, []string{"acme/widgets#8"}, keysOf(updates[0]))
+		if got := f.detailRequests(); len(got) != 0 {
+			t.Errorf("want no thread requests for an excluded pull request, got %v", got)
+		}
+	})
+
 	t.Run("keeps the last snapshot when a poll fails and carries on afterwards", func(t *testing.T) {
 		f := newFakeAPI(t)
 		f.set(requestedSearch, []pullRequest{newPR(7, "sam").requestedFrom(user(me), t1)})

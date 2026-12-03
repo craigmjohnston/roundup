@@ -66,7 +66,7 @@ A `command` entry runs a program you already have: an absolute path and its argu
 ```
 
 - `roundup-slack -workspace <name>` is the Slack source. `<name>` is your Slack subdomain, as in `acme.slack.com`.
-- `roundup-github [-bot-login <login>]... reviews` lists pull requests waiting for your review, and `authored` lists your own open pull requests. Each is its own program, so list both to get both. `-bot-login` names an account that acts for automation but appears on GitHub as an ordinary user; its comments are not counted as comments from a person. Repeat the flag for more than one account.
+- `roundup-github [-bot-login <login>]... [-exclude-branch-prefix <prefix>]... reviews` lists pull requests waiting for your review, and `authored` lists your own open pull requests. Each is its own program, so list both to get both. `-bot-login` names an account that acts for automation but appears on GitHub as an ordinary user; its comments are not counted as comments from a person. Repeat the flag for more than one account. `-exclude-branch-prefix <prefix>` hides pull requests whose head branch starts with `<prefix>`, such as `prototype/`; repeat it for more than one prefix, and give it to each source it should apply to.
 
 [PROTOCOL.md](PROTOCOL.md) describes the protocol, for writing another source.
 

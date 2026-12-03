@@ -16,7 +16,7 @@ const authoredListQuery = `query($open: String!) {
   rateLimit { cost remaining resetAt }
   open: search(query: $open, type: ISSUE, first: 50) {
     nodes { ... on PullRequest {
-      id number title url isDraft createdAt updatedAt reviewDecision
+      id number title url isDraft createdAt updatedAt reviewDecision headRefName
       repository { nameWithOwner }
       commits(last: 1) { nodes { commit { statusCheckRollup {
         state
@@ -78,6 +78,7 @@ type authoredPR struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 	ReviewDecision string    `json:"reviewDecision"`
+	HeadRefName    string    `json:"headRefName"`
 	Repository     repoRef   `json:"repository"`
 	Commits        struct {
 		Nodes []struct {

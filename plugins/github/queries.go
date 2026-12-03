@@ -20,7 +20,7 @@ const requestedQuery = `query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      number title url updatedAt
+      number title url updatedAt headRefName
       repository { nameWithOwner }
       author { __typename login avatarUrl(size: 72) }
       reviewRequests(first: 30) { nodes { requestedReviewer { __typename ... on User { login } } } }
@@ -38,7 +38,7 @@ const repliesQuery = `query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 25, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      id number title url updatedAt
+      id number title url updatedAt headRefName
       repository { nameWithOwner }
       author { __typename login avatarUrl(size: 72) }
       viewerLatestReview { state }
@@ -98,12 +98,13 @@ type reviewer struct {
 }
 
 type pullRequest struct {
-	ID         string    `json:"id"`
-	Number     int       `json:"number"`
-	Title      string    `json:"title"`
-	URL        string    `json:"url"`
-	UpdatedAt  time.Time `json:"updatedAt"`
-	Repository struct {
+	ID          string    `json:"id"`
+	Number      int       `json:"number"`
+	Title       string    `json:"title"`
+	URL         string    `json:"url"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+	HeadRefName string    `json:"headRefName"`
+	Repository  struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"repository"`
 	Author         *actor `json:"author"`

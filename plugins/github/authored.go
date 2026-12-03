@@ -15,8 +15,10 @@ import (
 type Authored struct {
 	conn
 	// BotLogins are accounts that act for automation but appear as ordinary users.
-	BotLogins     []string
-	conversations map[string]cachedConversation
+	BotLogins []string
+	// ExcludeBranchPrefixes hide pull requests whose head branch starts with any of them.
+	ExcludeBranchPrefixes []string
+	conversations         map[string]cachedConversation
 }
 
 type cachedConversation struct {
@@ -53,6 +55,7 @@ func (a *Authored) poll(ctx context.Context, token string) ([]task.Task, error) 
 	viewer := list.Viewer.Login
 
 	open := slices.DeleteFunc(list.Open.Nodes, func(pr authoredPR) bool { return pr.UpdatedAt.Before(now.Add(-staleAfter)) })
+	open = withoutBranches(open, a.ExcludeBranchPrefixes, func(pr authoredPR) string { return pr.HeadRefName })
 	if err := a.loadConversations(ctx, token, viewer, open); err != nil {
 		return nil, fmt.Errorf("loading conversations: %w", err)
 	}

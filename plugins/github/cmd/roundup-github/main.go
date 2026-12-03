@@ -32,21 +32,28 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		botLogins = append(botLogins, login)
 		return nil
 	})
+	var excludePrefixes []string
+	flags.Func("exclude-branch-prefix", "hide pull requests whose head branch starts with this; repeat for several", func(prefix string) error {
+		excludePrefixes = append(excludePrefixes, prefix)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("usage: roundup-github [-bot-login login]... reviews|authored")
+		return fmt.Errorf("usage: roundup-github [-bot-login login]... [-exclude-branch-prefix prefix]... reviews|authored")
 	}
 	var src task.Source
 	switch name := flags.Arg(0); name {
 	case "reviews":
 		reviews := github.NewReviews()
 		reviews.BotLogins = botLogins
+		reviews.ExcludeBranchPrefixes = excludePrefixes
 		src = reviews
 	case "authored":
 		authored := github.NewAuthored()
 		authored.BotLogins = botLogins
+		authored.ExcludeBranchPrefixes = excludePrefixes
 		src = authored
 	default:
 		return fmt.Errorf("unknown source %q; want reviews or authored", name)
