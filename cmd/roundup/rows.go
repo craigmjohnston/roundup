@@ -19,26 +19,27 @@ const (
 	dismissPadding      = 4
 )
 
-func (a *app) taskRow(r ui.ListRow, tk task.Task) {
-	c := r.Context
+func (a *app) taskRow(c *ui.Context, pal palette, tk task.Task) {
 	t := c.Theme()
+	row := ui.Row(c).Height(rowHeight).Shrink(0).Padding(0, 8).Gap(10).Radius(9).AlignItems(ui.Center)
+	hovered := row.Hovered()
 	bg := ui.Transparent
-	if r.Hovered() {
-		bg = t.SurfaceHover
+	if hovered {
+		bg = pal.hover.Over(pal.panel)
+		row.Background(bg)
 	}
-	row := ui.Row(c).Padding(7, 10).Gap(10).Radius(8).Background(bg).AlignItems(ui.Center)
 	row.Children(func() {
-		a.lead(c, tk, bg)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+		a.lead(c, tk, pal, bg)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			title, placeholder := rowTitle(tk)
-			text := ui.Text(c, title)
+			text := ui.Text(c, title).FontSize(13)
 			if placeholder {
 				text = text.TextColor(t.TextMuted)
 			}
 			text.SingleLine()
 			ui.Row(c).AlignItems(ui.Center).Children(func() { a.detailLine(c, tk) })
 		})
-		if r.Hovered() {
+		if hovered {
 			ui.Row(c).Absolute().Top(4).Right(dismissInset).Padding(0, 0, 0, dismissPadding).Background(bg).AlignItems(ui.Center).Children(func() {
 				ui.Button(c.Key("dismiss"), "").Label("Dismiss").Size(20, 20).Padding(0).Children(func() {
 					ui.Icon(c, closeIcon).Size(10, 10)
@@ -46,13 +47,13 @@ func (a *app) taskRow(r ui.ListRow, tk task.Task) {
 			})
 		}
 	})
-	if row.RowClicked() {
+	if row.Clicked() {
 		a.open(tk)
 	}
 }
 
 func muted(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(11).TextColor(c.Theme().TextMuted).SingleLine()
+	return ui.Text(c, s).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 }
 
 func statusCircle(c *ui.Context, st task.Status) {
@@ -69,20 +70,20 @@ func statusCircle(c *ui.Context, st task.Status) {
 }
 
 // lead draws a row's 28-point round lead: its status circle, or the person's photo, or the source on a tile.
-func (a *app) lead(c *ui.Context, tk task.Task, rowBackground ui.Color) {
+func (a *app) lead(c *ui.Context, tk task.Task, pal palette, rowBackground ui.Color) {
 	if tk.Lead == nil {
-		a.leading(c, tk, rowBackground)
+		a.leading(c, tk, pal, rowBackground)
 		return
 	}
 	ui.Box(c).Size(leadSize, leadSize).Children(func() {
 		statusCircle(c, *tk.Lead)
-		a.cornerBadge(c, tk, rowBackground)
+		a.cornerBadge(c, tk, pal, rowBackground)
 	})
 }
 
 // cornerBadge draws the small mark on a lead's lower-right corner: the task's badge icon, or else its source's.
-func (a *app) cornerBadge(c *ui.Context, tk task.Task, rowBackground ui.Color) {
-	ring := c.Theme().Surface
+func (a *app) cornerBadge(c *ui.Context, tk task.Task, pal palette, rowBackground ui.Color) {
+	ring := pal.panel
 	if rowBackground != ui.Transparent {
 		ring = rowBackground
 	}
@@ -110,8 +111,9 @@ func (a *app) detailLine(c *ui.Context, tk task.Task) {
 	} else {
 		muted(c, tk.Detail).Grow(1).Shrink(1).MinWidth(0)
 	}
-	if slices.ContainsFunc(tk.Readouts, func(r task.Readout) bool { return r.Clock == task.ClockElapsed }) {
-		c.After(time.Second)
+	if i := slices.IndexFunc(tk.Readouts, func(r task.Readout) bool { return r.Clock == task.ClockElapsed }); i >= 0 {
+		// The clock waits for its next whole second, so frames drawn for other motion do not hold it back.
+		c.After(time.Second - c.Now().Sub(tk.Readouts[i].Since)%time.Second)
 	}
 	ui.Row(c).Shrink(1).MinWidth(0).Gap(readoutGap).AlignItems(ui.Center).Children(func() {
 		for _, ro := range tk.Readouts {
@@ -132,7 +134,7 @@ func (a *app) readout(c *ui.Context, ro task.Readout) {
 	ui.Row(c).Shrink(1).MinWidth(0).Gap(st.readoutGap).AlignItems(ui.Center).Children(func() {
 		sfsymbols.Symbol(c, ro.Symbol).Size(st.readout.size).Color(col).Weight(st.readout.weight)
 		if ro.Alert {
-			ui.Text(c, text).FontSize(11).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			return
 		}
 		muted(c, text)

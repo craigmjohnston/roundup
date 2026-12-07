@@ -19,9 +19,24 @@ func keys(tasks []task.Task) []string {
 	return ks
 }
 
+func shownTasks(s *state) []task.Task {
+	var tasks []task.Task
+	for _, tb := range s.Tabs() {
+		tasks = append(tasks, tb.Tasks...)
+	}
+	return tasks
+}
+
+// sharedTab gives each source the same counted tab, so their tasks list together.
+func sharedTab(s *state, sources ...string) {
+	for _, id := range sources {
+		s.AddSource(task.Info{ID: id, Tabs: []task.Tab{{ID: "shared", Counted: true}}})
+	}
+}
+
 func assertKeys(t *testing.T, s *state, want ...string) {
 	t.Helper()
-	if got := keys(s.tasks); !slices.Equal(want, got) {
+	if got := keys(shownTasks(s)); !slices.Equal(want, got) {
 		t.Errorf("order: want %v, got %v", want, got)
 	}
 }
@@ -63,8 +78,9 @@ func TestStateModes(t *testing.T) {
 }
 
 func TestStateMerge(t *testing.T) {
-	t.Run("merges the snapshots of two sources", func(t *testing.T) {
+	t.Run("merges the snapshots of two sources in a shared tab", func(t *testing.T) {
 		var s state
+		sharedTab(&s, "x", "y")
 		s.Snapshot("x", []task.Task{{Key: "a", Source: "x", Due: day(3)}})
 		s.Snapshot("y", []task.Task{{Key: "b", Source: "y", Due: day(1)}})
 		assertKeys(t, &s, "b", "a")
@@ -75,6 +91,7 @@ func TestStateMerge(t *testing.T) {
 
 	t.Run("replacing one source's snapshot leaves the other's", func(t *testing.T) {
 		var s state
+		sharedTab(&s, "x", "y")
 		s.Snapshot("x", []task.Task{{Key: "a", Source: "x", Due: day(3)}})
 		s.Snapshot("y", []task.Task{{Key: "b", Source: "y", Due: day(1)}})
 		s.Snapshot("x", []task.Task{{Key: "c", Source: "x", Due: day(2)}})
@@ -93,6 +110,7 @@ func TestStateMerge(t *testing.T) {
 func TestStateMerge_AcrossSources(t *testing.T) {
 	t.Run("date added interleaves tasks from different sources newest first", func(t *testing.T) {
 		var s state
+		sharedTab(&s, "source-a", "source-b")
 		s.SetSort(sortAdded)
 		s.Snapshot("source-a", []task.Task{{Key: "s1", Source: "source-a", Created: day(1)}, {Key: "s2", Source: "source-a", Created: day(5)}})
 		s.Snapshot("source-b", []task.Task{{Key: "g1", Source: "source-b", Created: day(3)}, {Key: "g2", Source: "source-b", Created: day(7)}})
@@ -104,6 +122,7 @@ func TestStateMerge_AcrossSources(t *testing.T) {
 
 	t.Run("due date puts dated tasks before undated ones from another source", func(t *testing.T) {
 		var s state
+		sharedTab(&s, "source-a", "source-b")
 		s.Snapshot("source-a", []task.Task{{Key: "s1", Source: "source-a", Due: day(9), Created: day(1)}})
 		s.Snapshot("source-b", []task.Task{{Key: "g1", Source: "source-b", Created: day(3)}, {Key: "g2", Source: "source-b", Created: day(2)}})
 		assertKeys(t, &s, "s1", "g2", "g1")
@@ -140,11 +159,13 @@ func TestStateSort(t *testing.T) {
 		x := []task.Task{{Key: "k", Source: "x", Due: day(2)}}
 		y := []task.Task{{Key: "k", Source: "y", Due: day(2)}}
 		var s1, s2 state
+		sharedTab(&s1, "x", "y")
+		sharedTab(&s2, "x", "y")
 		s1.Snapshot("x", x)
 		s1.Snapshot("y", y)
 		s2.Snapshot("y", y)
 		s2.Snapshot("x", x)
-		if want, got := s1.tasks[0].Source, s2.tasks[0].Source; want != got {
+		if want, got := shownTasks(&s1)[0].Source, shownTasks(&s2)[0].Source; want != got {
 			t.Errorf("first source: want %q, got %q", want, got)
 		}
 	})

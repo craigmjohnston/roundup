@@ -25,6 +25,8 @@ type authoredAPI struct {
 	status      int
 	headers     map[string]string
 	detailFails bool
+	avatar      string
+	avatarFails int
 
 	lists   []string
 	details [][]string
@@ -63,6 +65,11 @@ func (f *authoredAPI) handle(w http.ResponseWriter, r *http.Request) {
 	for k, v := range f.headers {
 		w.Header().Set(k, v)
 	}
+	if body.Query == viewerAvatarQuery && f.avatarFails > 0 {
+		f.avatarFails--
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
 	if f.status != 0 || (body.Query == authoredDetailQuery && f.detailFails) {
 		w.WriteHeader(cmpOr(f.status, http.StatusBadGateway))
 		return
@@ -74,6 +81,8 @@ func (f *authoredAPI) handle(w http.ResponseWriter, r *http.Request) {
 		d.Viewer.Login = me
 		d.Open.Nodes = f.open
 		data = map[string]any{"viewer": d.Viewer, "open": d.Open, "rateLimit": rate}
+	case viewerAvatarQuery:
+		data = map[string]any{"viewer": map[string]any{"avatarUrl": f.avatar}}
 	case authoredDetailQuery:
 		var nodes []prConversation
 		for _, id := range body.Variables.IDs {
@@ -253,7 +262,7 @@ func TestAuthoredRun_Polling(t *testing.T) {
 		updates := r.stop(t)
 
 		assertEqual(t, "2", updates[0][0].Readouts[0].Text)
-		assertEqual(t, "Pull requests", updates[0][0].Section)
+		assertEqual(t, "github-mine", updates[0][0].Tab)
 	})
 
 	t.Run("drops pull requests with no activity for two weeks", func(t *testing.T) {

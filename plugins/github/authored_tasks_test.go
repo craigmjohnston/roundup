@@ -253,7 +253,7 @@ func TestTaskFields(t *testing.T) {
 	open := openTask(openPR(12), 0)
 	assertEqual(t, "acme/widgets#12", open.Key)
 	assertEqual(t, "github-authored", open.Source)
-	assertEqual(t, "Pull requests", open.Section)
+	assertEqual(t, "github-mine", open.Tab)
 	assertEqual(t, "Add the widget", open.Title)
 	assertEqual(t, "https://github.com/acme/widgets/pull/12", open.URL)
 	assertEqual(t, true, open.Due.IsZero())
@@ -319,8 +319,8 @@ func TestAuthoredInfo(t *testing.T) {
 	assertEqual(t, "github-authored", info.ID)
 	assertEqual(t, "GitHub", info.Name)
 	assertEqual(t, true, info.Icons[info.Icon].Template)
-	assertEqual(t, 1, len(info.Sections))
-	assertEqual(t, task.Section{Name: "Pull requests"}, info.Sections[0])
+	assertEqual(t, 1, len(info.Tabs))
+	assertEqual(t, task.Tab{ID: "github-mine", Name: "Your pull requests", Order: 3, Sort: task.TabSortNewest}, info.Tabs[0])
 }
 
 func TestAuthoredTasks_HaveNoPerson(t *testing.T) {

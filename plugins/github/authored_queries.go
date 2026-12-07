@@ -26,6 +26,8 @@ const authoredListQuery = `query($open: String!) {
   }
 }`
 
+const viewerAvatarQuery = `query { viewer { avatarUrl(size: 72) } }`
+
 // authoredDetailQuery reads the conversation of a batch of pull requests, for the pull requests whose updatedAt changed.
 const authoredDetailQuery = `query($ids: [ID!]!) {
   rateLimit { cost remaining resetAt }
@@ -51,6 +53,12 @@ type authoredListData struct {
 	Open struct {
 		Nodes []authoredPR `json:"nodes"`
 	} `json:"open"`
+}
+
+type viewerAvatarData struct {
+	Viewer struct {
+		AvatarURL string `json:"avatarUrl"`
+	} `json:"viewer"`
 }
 
 type authoredDetailData struct {

@@ -61,9 +61,6 @@ func (p *panel) assertCount(want int) {
 	if got := p.a.st.TrayTitle(); got != strconv.Itoa(want) {
 		p.t.Errorf("tray count: want %d, got %q", want, got)
 	}
-	if !p.tt.HasText(strconv.Itoa(want)) {
-		p.t.Errorf("header count: want %d; texts: %q", want, p.tt.Texts())
-	}
 }
 
 func (p *panel) assertShows(text string, want bool) {
@@ -73,10 +70,25 @@ func (p *panel) assertShows(text string, want bool) {
 	}
 }
 
+// find is where a foldout heading of that name is, or else a text.
+func (p *panel) find(text string) (ui.Rect, bool) {
+	if heading, ok := p.tt.AccessByRole(ui.RoleDisclosure, text); ok {
+		return heading.Bounds, true
+	}
+	return p.tt.Find(text)
+}
+
+func (p *panel) assertHeading(name string, want bool) {
+	p.t.Helper()
+	if _, got := p.tt.AccessByRole(ui.RoleDisclosure, name); got != want {
+		p.t.Errorf("heading %q: want %v, got %v; texts: %q", name, want, got, p.tt.Texts())
+	}
+}
+
 func (p *panel) assertY(a, b string, aboveB bool) {
 	p.t.Helper()
-	boxA, okA := p.tt.Find(a)
-	boxB, okB := p.tt.Find(b)
+	boxA, okA := p.find(a)
+	boxB, okB := p.find(b)
 	if !okA || !okB {
 		p.t.Fatalf("%q or %q not found; texts: %q", a, b, p.tt.Texts())
 	}
@@ -89,21 +101,21 @@ func item(key, title string, created int) task.Task {
 	return task.Task{Source: "test", Key: key, Title: title, URL: "https://example.com/" + key, Created: day(created), Due: day(created)}
 }
 
-func inSection(t task.Task, section string) task.Task {
-	t.Section = section
+func inTab(t task.Task, tab string) task.Task {
+	t.Tab = tab
 	return t
 }
 
-func manyItems(prefix string, n int, section string) []task.Task {
+func manyItems(prefix string, n int, tab string) []task.Task {
 	var out []task.Task
 	for i := range n {
-		out = append(out, inSection(item(prefix+strconv.Itoa(i), prefix+" task "+strconv.Itoa(i), 1+i), section))
+		out = append(out, inTab(item(prefix+strconv.Itoa(i), prefix+" task "+strconv.Itoa(i), 1+i), tab))
 	}
 	return out
 }
 
-func TestDismissingAMainListRow(t *testing.T) {
-	p := newPanel(t, item("a", "Alpha", 1), item("b", "Bravo", 2), inSection(item("m", "Mine", 3), "Extras"))
+func TestDismissingACountedRow(t *testing.T) {
+	p := newPanel(t, item("a", "Alpha", 1), item("b", "Bravo", 2), inTab(item("m", "Mine", 3), tabExtra))
 	p.assertCount(2)
 
 	p.dismiss("Alpha")
@@ -127,7 +139,7 @@ func TestDismissingKeepsThePanelOpen(t *testing.T) {
 }
 
 func TestClickingARowOpensItsLink(t *testing.T) {
-	p := newPanel(t, item("a", "Alpha", 1), item("b", "Bravo", 2), inSection(item("m", "Mine", 3), "Extras"))
+	p := newPanel(t, item("a", "Alpha", 1), item("b", "Bravo", 2), inTab(item("m", "Mine", 3), tabExtra))
 	closed := 0
 	p.a.closed = func() { closed++ }
 
@@ -149,22 +161,23 @@ func TestClickingARowOpensItsLink(t *testing.T) {
 	}
 }
 
-func TestDismissingASectionRowLeavesTheCount(t *testing.T) {
-	const mine = "Extras"
-	p := newPanel(t, item("a", "Alpha", 1), inSection(item("m1", "Mine one", 3), mine), inSection(item("m2", "Mine two", 4), mine))
+func TestDismissingAnUncountedRowLeavesTheCount(t *testing.T) {
+	const mine = tabExtra
+	p := newPanel(t, item("a", "Alpha", 1), inTab(item("m1", "Mine one", 3), mine), inTab(item("m2", "Mine two", 4), mine))
 
 	p.dismiss("Mine one")
 
 	p.assertShows("Mine one", false)
 	p.assertShows("Mine two", true)
-	p.assertShows(mine, true)
+	p.assertHeading(mine, true)
 	p.assertCount(1)
 	if len(p.opened) != 0 {
 		t.Errorf("opened %v, want no link opened", p.opened)
 	}
 
 	p.dismiss("Mine two")
-	p.assertShows(mine, false)
+	p.assertHeading(mine, false)
+	p.assertHeading(tabMain, false)
 }
 
 func TestADismissedTaskStaysHiddenInANewApp(t *testing.T) {
@@ -191,38 +204,32 @@ func TestATaskWithANewCreatedTimeShowsAgain(t *testing.T) {
 	p.assertCount(2)
 }
 
-func TestScrollingTheMainListLeavesTheSectionsAlone(t *testing.T) {
-	const mine = "Extras"
-	tasks := append(manyItems("main", 30, ""), manyItems("mine", 3, mine)...)
-	p := newPanel(t, tasks...)
+func TestAListLongerThanThePanelScrolls(t *testing.T) {
+	p := newPanel(t, append(manyItems("main", 30, ""), manyItems("mine", 3, tabExtra)...)...)
 	p.tt.Frame()
-	before, ok := p.tt.Find("mine task 0")
+	before, ok := p.tt.Find("main task 0")
 	if !ok {
-		t.Fatalf("section row not found; texts: %q", p.tt.Texts())
+		t.Fatalf("first row not found; texts: %q", p.tt.Texts())
 	}
-	firstBefore, _ := p.tt.Find("main task 0")
 
 	p.tt.Scroll(panelWidth/2, 150, 0, 300)
 
-	if firstAfter, _ := p.tt.Find("main task 0"); firstAfter == firstBefore {
-		t.Errorf("main list did not scroll: first row still at %v", firstAfter)
-	}
-	if after, _ := p.tt.Find("mine task 0"); after != before {
-		t.Errorf("sections area moved: before %v, after %v", before, after)
+	if after, _ := p.tt.Find("main task 0"); after == before {
+		t.Errorf("list did not scroll: first row still at %v", after)
 	}
 }
 
-func TestTheSortControlReordersTheMainListOnly(t *testing.T) {
-	const mine = "Extras"
+func TestTheSortControlReordersOnlyTheTabsThatFollowIt(t *testing.T) {
+	const mine = tabExtra
 	newest := item("n", "Newest due last", 9)
 	newest.Due = day(20)
 	oldest := item("o", "Oldest due first", 1)
 	oldest.Due = day(10)
-	p := newPanel(t, newest, oldest, inSection(item("s1", "Section old", 2), mine), inSection(item("s2", "Section new", 8), mine))
+	p := newPanel(t, newest, oldest, inTab(item("s1", "Extras old", 2), mine), inTab(item("s2", "Extras new", 8), mine))
 	p.assertY("Oldest due first", "Newest due last", true)
-	p.assertY("Section new", "Section old", true)
+	p.assertY("Extras new", "Extras old", true)
 
-	if err := p.tt.Click("Due date"); err != nil {
+	if err := p.tt.Click("Sort tasks"); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.tt.Menu(); !slices.Equal(got, []string{"Due date", "Date added"}) {
@@ -231,27 +238,24 @@ func TestTheSortControlReordersTheMainListOnly(t *testing.T) {
 	if err := p.tt.ChooseMenuItem("Date added"); err != nil {
 		t.Fatal(err)
 	}
-	p.assertShows("Date added", true)
-	p.assertShows("Due date", false)
 
 	p.assertY("Newest due last", "Oldest due first", true)
-	p.assertY("Section new", "Section old", true)
+	p.assertY("Extras new", "Extras old", true)
 }
 
-func TestNoSectionsAreDrawnWithoutSectionTasks(t *testing.T) {
-	p := newPanel(t, item("a", "Alpha", 1))
-	if p.tt.HasText("Extras") {
-		t.Errorf("sections shown without section tasks; texts: %q", p.tt.Texts())
-	}
+func TestNoHeadingIsDrawnForATabWithoutTasks(t *testing.T) {
+	p := newPanel(t, item("a", "Alpha", 1), inTab(item("m", "Mine", 3), tabFixed))
+	p.assertHeading(tabMain, true)
+	p.assertHeading(tabFixed, true)
+	p.assertHeading(tabExtra, false)
 }
 
-func TestNoTasksShowsAboveTheSectionsWhenOnlySectionTasksExist(t *testing.T) {
-	const mine = "Extras"
-	p := newPanel(t, inSection(item("m", "Mine", 3), mine))
+func TestAnUncountedTabsRowsShowWithoutAddingToTheCount(t *testing.T) {
+	p := newPanel(t, inTab(item("m", "Mine", 3), tabExtra))
 
-	p.assertShows("No tasks", true)
-	p.assertY("No tasks", mine, true)
+	p.assertShows("No tasks", false)
 	p.assertShows("Mine", true)
+	p.assertHeading(tabExtra, false)
 	p.assertCount(0)
 }
 
@@ -262,47 +266,6 @@ func TestNoTasksShowsOnceASourceHasDelivered(t *testing.T) {
 	loading := &panel{t: t, a: &app{}}
 	loading.tt = ui.NewTesterWith(loading.a.view, panelWidth, panelHeight, ui.TesterOptions{})
 	loading.assertShows("No tasks", false)
-}
-
-func TestThePanelSharesItsHeightBetweenTheListAndTheSections(t *testing.T) {
-	const mine = "Extras"
-	headingY := func(t *testing.T, p *panel) float32 {
-		t.Helper()
-		p.tt.Frame()
-		heading, ok := p.tt.Find(mine)
-		if !ok {
-			t.Fatalf("heading not found; texts: %q", p.tt.Texts())
-		}
-		return heading.Y
-	}
-
-	t.Run("a short list takes only the room it needs and the sections get the rest", func(t *testing.T) {
-		p := newPanel(t, append(manyItems("main", 3, ""), manyItems("mine", 20, mine)...)...)
-
-		if y := headingY(t, p); y > panelHeight/2-80 {
-			t.Errorf("sections start at y=%v, want them directly under three rows", y)
-		}
-		p.assertShows("main task 0", true)
-		p.assertShows("main task 2", true)
-	})
-
-	t.Run("a long list and long sections each keep about half", func(t *testing.T) {
-		p := newPanel(t, append(manyItems("main", 20, ""), manyItems("mine", 30, mine)...)...)
-
-		if y := headingY(t, p); y < panelHeight/2-20 || y > panelHeight*2/3 {
-			t.Errorf("sections start at y=%v, want about half of %d", y, panelHeight)
-		}
-	})
-
-	t.Run("short sections sit at the bottom under a long list", func(t *testing.T) {
-		p := newPanel(t, append(manyItems("main", 20, ""), manyItems("mine", 2, mine)...)...)
-
-		if y := headingY(t, p); y < panelHeight*2/3 {
-			t.Errorf("sections start at y=%v, want them near the bottom of %d", y, panelHeight)
-		}
-		p.assertShows("mine task 0", true)
-		p.assertShows("mine task 1", true)
-	})
 }
 
 func TestThePanelNamesTheConfigFileWhenNoSourcesAreConfigured(t *testing.T) {

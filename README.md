@@ -82,7 +82,7 @@ This installs a launch agent at `~/Library/LaunchAgents/local.roundup.plist` tha
 
 - The Slack session: in the login Keychain, under the service `slk`.
 - The Chrome profile used to sign in to Slack: `~/Library/Application Support/slk/chrome-profile/`
-- Dismissed tasks: `~/Library/Application Support/roundup/`
+- Dismissed tasks, and which tabs are hidden: `~/Library/Application Support/roundup/`
 - Plugins installed from `package` entries: `~/Library/Application Support/roundup/plugins/bin/`
 - Caches (Slack lookups, profile photos): under `~/Library/Caches`
 

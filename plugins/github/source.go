@@ -25,13 +25,13 @@ const (
 var githubSVG []byte
 
 // githubInfo describes a source in this package: the GitHub mark, drawn in the text colour, as its icon.
-func githubInfo(id string, sections ...task.Section) task.Info {
+func githubInfo(id string, tabs ...task.Tab) task.Info {
 	return task.Info{
-		ID:       id,
-		Name:     "GitHub",
-		Icon:     "github",
-		Icons:    map[string]task.Icon{"github": {SVG: githubSVG, Template: true}},
-		Sections: sections,
+		ID:    id,
+		Name:  "GitHub",
+		Icon:  "github",
+		Icons: map[string]task.Icon{"github": {SVG: githubSVG, Template: true}},
+		Tabs:  tabs,
 	}
 }
 

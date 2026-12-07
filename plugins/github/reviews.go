@@ -12,7 +12,10 @@ import (
 	"github.com/craigmjohnston/roundup/task"
 )
 
-const reviewsSource = "github-reviews"
+const (
+	reviewsSource = "github-reviews"
+	reviewsTab    = "github-reviews"
+)
 
 // Reviews is the task source for pull requests awaiting the user's review or answer.
 type Reviews struct {
@@ -45,7 +48,9 @@ func NewReviews() *Reviews {
 	return &Reviews{baseURL: c.baseURL, token: c.token, interval: c.interval, client: c.client, now: c.now, refresh: c.refresh}
 }
 
-func (r *Reviews) Info() task.Info { return githubInfo(reviewsSource) }
+func (r *Reviews) Info() task.Info {
+	return githubInfo(reviewsSource, task.Tab{ID: reviewsTab, Name: "Review requests", Order: 2, Counted: true, Sort: task.TabSortDue})
+}
 
 // Refresh asks Run to poll now. It never blocks, and requests made while a poll is running or pending become one poll.
 func (r *Reviews) Refresh() { r.conn().Refresh() }

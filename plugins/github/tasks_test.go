@@ -74,7 +74,7 @@ func TestBuildTasks_ReviewRequests(t *testing.T) {
 
 		want := []task.Task{{
 			Key: "acme/widgets#7", Source: "github-reviews", Title: "Fix the thing",
-			Detail: "widgets#7 · sam", URL: "https://github.com/acme/widgets/pull/07", Created: t1,
+			Detail: "widgets#7 by sam", URL: "https://github.com/acme/widgets/pull/07", Created: t1,
 			Person: "sam", AvatarURL: avatar("sam"),
 		}}
 		got := buildTasks(me, nil, []pullRequest{pr}, nil)
@@ -122,7 +122,7 @@ func TestBuildTasks_Replies(t *testing.T) {
 
 		want := []task.Task{{
 			Key: "acme/widgets#7", Source: "github-reviews", Title: "Fix the thing",
-			Detail: "widgets#7 · lee · reply from sam", URL: theirs.url, Created: t2,
+			Detail: "widgets#7 by lee, reply from sam", URL: theirs.url, Created: t2,
 			Person: "sam", AvatarURL: avatar("sam"),
 		}}
 		assertTasks(t, want, buildTasks(me, nil, nil, []pullRequest{pr}))
@@ -188,7 +188,7 @@ func TestBuildTasks_BothRules(t *testing.T) {
 
 		want := []task.Task{{
 			Key: "acme/widgets#7", Source: "github-reviews", Title: "Fix the thing",
-			Detail: "widgets#7 · lee", URL: "https://github.com/acme/widgets/pull/07", Created: t1,
+			Detail: "widgets#7 by lee", URL: "https://github.com/acme/widgets/pull/07", Created: t1,
 			Person: "lee", AvatarURL: avatar("lee"),
 		}}
 		assertTasks(t, want, buildTasks(me, nil, []pullRequest{req}, []pullRequest{rep}))

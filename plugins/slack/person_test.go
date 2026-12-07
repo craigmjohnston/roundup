@@ -38,7 +38,7 @@ func TestLater_AHumanAuthorGivesThePersonAndTheirPhoto(t *testing.T) {
 
 			assertEqual(t, "Jane Doe", got[0].Person)
 			assertEqual(t, tc.want, got[0].AvatarURL)
-			assertEqual(t, "#devs · Jane Doe", got[0].Detail)
+			assertEqual(t, "Jane Doe in #devs", got[0].Detail)
 		})
 	}
 }
@@ -70,7 +70,7 @@ func TestLater_BotsAppsAndRemindersHaveNoPerson(t *testing.T) {
 		assertEqual(t, "", tk.Person)
 		assertEqual(t, "", tk.AvatarURL)
 	}
-	assertEqual(t, "#devs · Review Bot", byKey(got)["C1/1.1"].Detail)
+	assertEqual(t, "Review Bot in #devs", byKey(got)["C1/1.1"].Detail)
 }
 
 func TestLater_APersonIsFilledInOnceTheAuthorIsLookedUp(t *testing.T) {

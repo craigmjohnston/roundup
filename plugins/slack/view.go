@@ -67,7 +67,7 @@ func (v *view) display(it savedItem) (title, detail, userID string) {
 	case author == "" || strings.HasSuffix(channel, author):
 		return title, channel, userID
 	}
-	return title, channel + " · " + author, userID
+	return title, author + " in " + channel, userID
 }
 
 func (v *view) channelText(id string) string {

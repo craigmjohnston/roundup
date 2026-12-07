@@ -11,11 +11,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/craigmjohnston/roundup/plugins/github"
 	"github.com/craigmjohnston/roundup/protocol"
 	"github.com/craigmjohnston/roundup/task"
 )
+
+// avatarTimeout keeps the avatar lookup inside the app's wait for the hello.
+const avatarTimeout = 5 * time.Second
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -54,6 +58,11 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		authored := github.NewAuthored()
 		authored.BotLogins = botLogins
 		authored.ExcludeBranchPrefixes = excludePrefixes
+		loadCtx, cancel := context.WithTimeout(ctx, avatarTimeout)
+		if err := authored.LoadAvatar(loadCtx); err != nil {
+			log.Print(err)
+		}
+		cancel()
 		src = authored
 	default:
 		return fmt.Errorf("unknown source %q; want reviews or authored", name)

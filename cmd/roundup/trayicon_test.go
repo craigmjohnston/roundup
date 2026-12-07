@@ -21,16 +21,16 @@ func TestReadoutCountsFailuresAndSuccesses(t *testing.T) {
 	outcome := func(key string, o task.Outcome) task.Task {
 		return task.Task{Source: "test", Key: key, Created: day(1), Outcome: o}
 	}
-	inFixed := func(tk task.Task) task.Task { tk.Section = sectionFixed; return tk }
+	inFixed := func(tk task.Task) task.Task { tk.Tab = tabFixed; return tk }
 	var s state
 	s.AddSource(testInfo)
 	s.Snapshot("test", []task.Task{
 		item("a", "Alpha", 1),
 		item("b", "Bravo", 2),
 		outcome("m1", task.OutcomeFailed),
-		inSection(outcome("p1", task.OutcomeFailed), sectionFirst),
-		inSection(outcome("p2", ""), sectionFirst),
-		inSection(outcome("p3", ""), sectionFirst),
+		inTab(outcome("p1", task.OutcomeFailed), tabFirst),
+		inTab(outcome("p2", ""), tabFirst),
+		inTab(outcome("p3", ""), tabFirst),
 		inFixed(outcome("d1", task.OutcomeFailed)),
 		inFixed(outcome("d2", task.OutcomeSucceeded)),
 		inFixed(outcome("d3", task.OutcomeSucceeded)),
@@ -43,7 +43,7 @@ func TestReadoutCountsFailuresAndSuccesses(t *testing.T) {
 }
 
 func TestReadoutLeavesOutDismissedTasks(t *testing.T) {
-	failed := task.Task{Source: "test", Key: "d1", Section: sectionFixed, Created: day(1), Outcome: task.OutcomeFailed}
+	failed := task.Task{Source: "test", Key: "d1", Tab: tabFixed, Created: day(1), Outcome: task.OutcomeFailed}
 	var s state
 	s.Snapshot("test", []task.Task{failed})
 	if err := s.Dismiss(failed); err != nil {

@@ -59,7 +59,7 @@ func TestLater_LoadsEveryOpenItemAcrossPagesInOrder(t *testing.T) {
 		byKey[tk.Key] = tk
 	}
 	assertEqual(t, "hi @Bob Lee see the doc now & later", byKey["C1/100.1"].Title)
-	assertEqual(t, "#devs · Jane Doe", byKey["C1/100.1"].Detail)
+	assertEqual(t, "Jane Doe in #devs", byKey["C1/100.1"].Detail)
 	assertEqual(t, "slack://channel?id=C1&message=100.1&team=T1", byKey["C1/100.1"].URL)
 	assertEqual(t, "slack-later", byKey["C1/100.1"].Source)
 	if want := time.Unix(2000, 0); !want.Equal(byKey["C1/100.1"].Due) {
@@ -68,12 +68,12 @@ func TestLater_LoadsEveryOpenItemAcrossPagesInOrder(t *testing.T) {
 	if want := time.Unix(1000, 0); !want.Equal(byKey["C1/100.1"].Created) {
 		t.Errorf("want created %v, got %v", want, byKey["C1/100.1"].Created)
 	}
-	assertEqual(t, "#devs · Deploys", byKey["C1/100.2"].Detail)
+	assertEqual(t, "Deploys in #devs", byKey["C1/100.2"].Detail)
 	if !byKey["C1/100.2"].Due.IsZero() {
 		t.Errorf("want no due date, got %v", byKey["C1/100.2"].Due)
 	}
 	assertEqual(t, "DM with Sam", byKey["D1/200.1"].Detail)
-	assertEqual(t, "group DM · Jane Doe", byKey["G1/300.1"].Detail)
+	assertEqual(t, "Jane Doe in group DM", byKey["G1/300.1"].Detail)
 	assertEqual(t, "buy @Bob Lee milk", byKey["Sa1"].Title)
 	assertEqual(t, "Reminder", byKey["Sa1"].Detail)
 	assertEqual(t, "slack://open?team=T1", byKey["Sa1"].URL)
@@ -368,6 +368,9 @@ func TestLater_Info(t *testing.T) {
 	icon, ok := info.Icons[info.Icon]
 	if !ok || len(icon.SVG) == 0 || icon.Template {
 		t.Errorf("want the Slack logo in its own colours as icon %q, got %+v", info.Icon, info.Icons)
+	}
+	if want := []task.Tab{{ID: "slack", Name: "Slack", Order: 1, Counted: true, Sort: task.TabSortDue}}; !reflect.DeepEqual(want, info.Tabs) {
+		t.Errorf("want tabs %+v, got %+v", want, info.Tabs)
 	}
 }
 

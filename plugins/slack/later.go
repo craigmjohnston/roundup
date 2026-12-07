@@ -61,7 +61,10 @@ func NewLater(ws Workspace) *Later {
 }
 
 func (l *Later) Info() task.Info {
-	return task.Info{ID: laterSource, Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}}}
+	return task.Info{
+		ID: laterSource, Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}},
+		Tabs: []task.Tab{{ID: "slack", Name: "Slack", Order: 1, Counted: true, Sort: task.TabSortDue}},
+	}
 }
 
 // SignIn signs in through Chrome, after which Run can be started again.

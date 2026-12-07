@@ -42,7 +42,7 @@ func TestSameTasks_NoticesChangesInsideTheGenericFields(t *testing.T) {
 		"readout clock":  func(tk *task.Task) { tk.Readouts[0].Clock = task.ClockAgo },
 		"readout since":  func(tk *task.Task) { tk.Readouts[0].Since = at.Add(time.Second) },
 		"readout count":  func(tk *task.Task) { tk.Readouts = tk.Readouts[:1] },
-		"section":        func(tk *task.Task) { tk.Section = "b" },
+		"tab":            func(tk *task.Task) { tk.Tab = "b" },
 	} {
 		t.Run("notices a change of "+name, func(t *testing.T) {
 			assertEqual(t, false, sameTasks(build(same), build(edit)))

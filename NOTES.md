@@ -35,12 +35,12 @@ There are two Go modules, tied together for local work by `go.work` at the repos
 
 A source describes how its rows look, so the app needs no per-service code.
 
-- `Task` has a `Key` (unique in its source, stable across updates), `Title` (empty shows "Loading…"), `URL`, `Due`, `Created`, `Person` and `AvatarURL`, and an optional `Section`.
+- `Task` has a `Key` (unique in its source, stable across updates), `Title` (empty shows "Loading…"), `URL`, `Due`, `Created`, `Person` and `AvatarURL`, and an optional `Tab`.
 - `Lead` is a `Status` (SF Symbol plus `Tone`) drawn as a status circle. Without it the row leads with the person's photo, or the source's icon on a grey tile when there is no person.
 - `Badge` names an icon from the source's `Info.Icons` for the lead's corner, instead of the source's own icon.
 - `Detail` is the left of the second line. `Readouts` sit at its right, in order; a task with none shows its due date there. A `Readout` is a symbol and tone, text, and optionally `Alert` (coloured text that clips with an ellipsis) or `Since` plus `Clock` (the app draws a live elapsed time or "4m ago").
 - `Outcome` (`failed` or `succeeded`) counts the task in the menu bar's red or green number.
-- A source's `Info` has an `ID` (the task's `Source`, and the key of its dismissals), a `Name`, the `Icons` it registers (SVG; a template icon is tinted with the text colour), and the `Sections` it uses.
+- A source's `Info` has an `ID` (the task's `Source`, and the key of its dismissals), a `Name`, the `Icons` it registers (SVG; a template icon is tinted with the text colour), and the `Tabs` it puts tasks in.
 - `Run(ctx, update)` blocks and calls `update` with the complete current set of tasks each time it changes. It returns `task.ErrSignedOut` when the person must sign in. A source that implements `SignIn` gets a "Sign in" button; one that implements `Refresher` is asked to poll when the panel opens and when the Mac wakes.
 
 ## Sources
@@ -49,11 +49,11 @@ Every source is a program listed under `sources` in the configuration, started b
 
 The plugins in this repository are built with `protocol.ServeSource`:
 
-| Program | ID | Section |
+| Program | ID | Tab |
 |---|---|---|
-| `roundup-slack -workspace <name>` | `slack-later` | none: main list |
-| `roundup-github reviews` | `github-reviews` | none: main list |
-| `roundup-github authored` | `github-authored` | "Pull requests" |
+| `roundup-slack -workspace <name>` | `slack-later` | `slack`, counted |
+| `roundup-github reviews` | `github-reviews` | `github-reviews`, counted |
+| `roundup-github authored` | `github-authored` | `github-mine`, not counted, newest first, with the signed-in user's avatar |
 
 The IDs key the person's dismissals, so they do not change. Slack signs in from the plugin when the app sends `sign_in`: Chrome opens and the session goes to the Keychain. A plugin's end-to-end tests run its source through `protocol.ServeSource` over `protocoltest` pipes, next to the source's own fakes.
 
@@ -61,18 +61,24 @@ The same thing can show up from two sources, such as a bot in Slack announcing a
 
 ## Panel
 
-### List, sections and counts
+### List, tabs and counts
 
-- The main list is the tasks with no section, sorted by due date (soonest first, undated after, then by `Created`) or by newest `Created`. The header's sort menu switches between them.
-- A task with a section is listed under that heading below the main list, newest first. Sections are ordered by `Info.Sections[].Order`, then name. A fixed section shows in full and goes below the scrolling ones. Same-named sections from different sources are one section; the lowest source ID defines it.
-- The number in the header and in the menu bar counts the main list only.
+- Tasks are grouped by `Task.Tab`; a source with no tabs gets one default tab, and a task with no tab goes to its source's first tab. Tabs with the same ID from different sources are one tab; the lowest source ID defines it, and its icons come from that source.
+- Tabs are ordered by `Tab.Order`, then name. A tab sorts by the sort button's menu (due date, soonest first, undated after, then by `Created`; or newest `Created`) when its `Sort` is due, and newest first when it is newest.
+- Tasks in the same tab with the same key from different sources are one row, the newest `Created`.
+- The top of the panel is a strip of tiles: All, then one per tab with its icon and count, then the sort button. A tab's `avatarUrl` photo is a badge on its icon's lower right.
+- Clicking a tile shows only its tab, as a tab would. Shift-click or Command-click adds the tab to the ones shown or takes it out; from All it shows only that tab, and taking out the last one shows them all. All shows every tab. The set is saved to `hidden-tabs.json` beside `dismissed.json`.
+- All is raised while every tab shows; otherwise the shown tabs are. All counts every tab and does not change as tabs are hidden.
+- While more than one shown tab has tasks, each is a foldout with its name and count; folding lasts until the app quits. With one, its rows show with no heading.
+- The footer says when a source last delivered its tasks, or "Showing 2 of 3 sources." with "Show all" while tabs are hidden, beside a refresh button.
+- The menu bar number counts the tasks in counted tabs, whether or not the tab is hidden.
 - Any task can be dismissed from its hover button. A dismissal matches on source, key and `Created`, so a task whose `Created` changes shows again. Dismissals for tasks no longer in a snapshot are dropped.
 - A source that returns `ErrSignedOut` shows a notice above the list with its name and a "Sign in" button when it can.
 - With no sources the panel says where the configuration file goes; with sources but no tasks it says "No tasks".
 
 ### Rows
 
-- A row is 28 points of lead, then a one-line title and a second line, with a dismiss button on hover. Times are on the second line so titles get the full width. Due dates read "due 12 Nov".
+- A row is 44 points: 28 points of lead, then a 13-point title and a 12-point second line, with a dismiss button on hover over a 9-point rounded highlight. Times are on the second line so titles get the full width. Due dates read "due 12 Nov".
 - The lead is a 28-point circle. A status circle is tinted with its tone at 16% (grey for neutral) around the symbol in the full tone colour. The corner badge is a 15-point ring with an 11-point icon, outset 3; a task's own badge icon is a 17-point ring with a 13-point icon, outset 4.
 - Symbols are centred geometrically, with no optical nudge; a nudge to offset the badge looked off-centre at 1x. `cmd/roundup/symbols.go` has one table of per-symbol sizes and weights for leads and readouts, with a default for unknown symbols.
 - In the second line, a row with an `Alert` readout keeps its `Detail` whole and clips the alert text instead. Readouts are 10 points apart.
@@ -80,7 +86,11 @@ The same thing can show up from two sources, such as a bot in Slack announcing a
 
 ### Height
 
-The panel is 380 points wide and as tall as its content, up to 640. Fixed sections always show in full. The main list and the scrolling sections share what is left: each gets what it needs when both fit; otherwise the smaller need is met up to half the space and the other takes the rest and scrolls. `cmd/roundup/layout.go` computes this from measured row sizes, and `TestLayoutMatchesTheRenderedPanel` checks those sizes against a rendered panel. The window is created at the computed height and resized when the content changes while it is open.
+The panel is a fixed 380 by 640 points, so opening or closing a foldout never resizes the window. The body between the strip and the footer takes the height they and any sign-in notices leave, and scrolls when its rows need more. `TestLayoutMatchesTheRenderedPanel` checks the fixed heights in `cmd/roundup/layout.go` against a rendered panel.
+
+### Motion
+
+A pressed tile scales to 0.94; a tile rises and falls, and an off tab's icon fades to 35%, over 250 ms; a foldout's height and chevron move over 320 ms; a tile whose count rises while the panel is open swells to 1.12 and settles over 500 ms. All of it is MyGo's `AnimateTo` and `Keyframes`, which go straight to the end where macOS asks for reduced motion; the fades and colours still fade.
 
 ### Menu bar readout
 
@@ -151,16 +161,16 @@ Both sources run `gh auth token` for a token and call the GraphQL API; they poll
 
 ### Reviews (`github-reviews`)
 
-Main-list tasks for open pull requests that need an answer from the person, from two searches:
+Tasks in the `github-reviews` tab for open pull requests that need an answer from the person, from two searches:
 
 - `is:open is:pr user-review-requested:@me archived:false`: a review requested from the person directly (a team request does not count). The task is created at the newest review-request event and links to the pull request.
 - `is:open is:pr reviewed-by:@me -author:@me archived:false`: a pull request where someone replied to the person's review thread and the person has not answered, unless the person approved it. The task is created at the reply and links to it.
 
-A request takes precedence over a reply for the same pull request. The row leads with the author's photo and its detail line reads `repo#number · author`. Review threads are read only for pull requests whose last-updated time changed since the last poll.
+A request takes precedence over a reply for the same pull request. The row leads with the author's photo and its detail line reads `repo#number by author`, with `, reply from login` for a reply. Review threads are read only for pull requests whose last-updated time changed since the last poll.
 
 ### Authored (`github-authored`)
 
-Section "Pull requests": the person's own open pull requests, drafts included. It has no count and no due date.
+Tab `github-mine`: the person's own open pull requests, drafts included. It has no count and no due date. Its tab carries the viewer's avatar, read with `viewer { avatarUrl }` before the hello, because the hello is sent before the first poll.
 
 - Lead: failed checks (red cross) take precedence over changes requested (accent `plusminus`), which takes precedence over a comment to answer (accent bubble). Otherwise approved is a green tick and waiting is a grey `ellipsis`.
 - Readouts: unanswered comment count (muted bubble), then checks as passed over total with a green tick when all passed, a red cross when any failed and an amber dot while some run. Neutral and skipped checks count as passed; cancelled, timed-out and any other state count as failed.

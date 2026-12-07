@@ -7,36 +7,6 @@ import (
 	"github.com/craigmjohnston/roundup/task"
 )
 
-func TestSectionsAreOrderedByOrderThenNameWithFixedSectionsLast(t *testing.T) {
-	var s state
-	s.AddSource(task.Info{ID: "x", Sections: []task.Section{
-		{Name: "Late", Order: 2},
-		{Name: "Pinned", Order: 1, Fixed: true},
-		{Name: "Early", Order: -1},
-	}})
-	s.Snapshot("x", []task.Task{
-		sec("x", "z", "Zeta", 1),
-		sec("x", "p", "Pinned", 2),
-		sec("x", "l", "Late", 3),
-		sec("x", "a", "Alpha", 4),
-		sec("x", "e", "Early", 5),
-	})
-	assertSections(t, &s, "## Early", "e", "## Alpha", "a", "## Zeta", "z", "## Late", "l", "## Pinned", "p")
-}
-
-func TestASectionDeclaredByTwoSourcesTakesTheLowestSourceIDsDefinition(t *testing.T) {
-	var s state
-	s.AddSource(task.Info{ID: "b", Sections: []task.Section{{Name: "Shared", Order: 5}}})
-	s.AddSource(task.Info{ID: "a", Sections: []task.Section{{Name: "Shared", Fixed: true}}})
-	s.Snapshot("a", []task.Task{sec("a", "k", "Shared", 1)})
-	if got := s.fixedRows(); len(got) != 2 {
-		t.Errorf("fixed rows: want the section's heading and task, got %v", got)
-	}
-	if got := s.scrollingRows(); len(got) != 0 {
-		t.Errorf("scrolling rows: want none, got %v", got)
-	}
-}
-
 func TestFormatClock(t *testing.T) {
 	tests := []struct {
 		d    time.Duration
@@ -75,6 +45,26 @@ func TestFormatAgo(t *testing.T) {
 	for _, tc := range tests {
 		if got := formatAgo(tc.d); tc.want != got {
 			t.Errorf("formatAgo(%v): want %q, got %q", tc.d, tc.want, got)
+		}
+	}
+}
+
+func TestUpdatedLabel(t *testing.T) {
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{59 * time.Second, "Updated just now"},
+		{time.Minute, "Updated 1 minute ago"},
+		{2 * time.Minute, "Updated 2 minutes ago"},
+		{time.Hour, "Updated 1 hour ago"},
+		{5 * time.Hour, "Updated 5 hours ago"},
+		{24 * time.Hour, "Updated 1 day ago"},
+		{3 * 24 * time.Hour, "Updated 3 days ago"},
+	}
+	for _, tc := range tests {
+		if got := updatedLabel(tc.d); tc.want != got {
+			t.Errorf("updatedLabel(%v): want %q, got %q", tc.d, tc.want, got)
 		}
 	}
 }

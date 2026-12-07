@@ -18,11 +18,11 @@ import (
 const interopEnv = "PROTOCOL_TEST_PLUGIN"
 
 var testInfo = task.Info{
-	ID:       "example",
-	Name:     "Example",
-	Icon:     "mark",
-	Icons:    map[string]task.Icon{"mark": {SVG: []byte("<svg/>"), Template: true}},
-	Sections: []task.Section{{Name: "Releases", Order: 1, Fixed: true}},
+	ID:    "example",
+	Name:  "Example",
+	Icon:  "mark",
+	Icons: map[string]task.Icon{"mark": {SVG: []byte("<svg/>"), Template: true}},
+	Tabs:  []task.Tab{{ID: "releases", Name: "Releases", Icon: "mark", AvatarURL: "https://example.com/me.png", Order: 1, Counted: true, Sort: task.TabSortNewest}},
 }
 
 // TestMain turns the test binary into a plugin built on Serve when interopEnv is set.
@@ -72,13 +72,16 @@ func TestServe_Hello(t *testing.T) {
 		h := s.Want("hello")
 		want := map[string]any{
 			"type":     "hello",
-			"protocol": float64(1),
+			"protocol": float64(2),
 			"source": map[string]any{
-				"id":        "example",
-				"name":      "Example",
-				"icon":      "mark",
-				"icons":     map[string]any{"mark": map[string]any{"svg": "<svg/>", "template": true}},
-				"sections":  []any{map[string]any{"name": "Releases", "order": float64(1), "fixed": true}},
+				"id":    "example",
+				"name":  "Example",
+				"icon":  "mark",
+				"icons": map[string]any{"mark": map[string]any{"svg": "<svg/>", "template": true}},
+				"tabs": []any{map[string]any{
+					"id": "releases", "name": "Releases", "icon": "mark", "avatarUrl": "https://example.com/me.png",
+					"order": float64(1), "counted": true, "sort": "newest",
+				}},
 				"canSignIn": false,
 			},
 		}

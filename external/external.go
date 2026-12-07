@@ -11,6 +11,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -212,7 +213,7 @@ func (s *Source) start(ctx context.Context) (*proc, protocol.Hello, error) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		h, err := readHello(p.stdout)
+		h, err := s.readHello(p.stdout)
 		got <- result{h, err}
 	}()
 	select {
@@ -230,7 +231,7 @@ func (s *Source) start(ctx context.Context) (*proc, protocol.Hello, error) {
 	}
 }
 
-func readHello(r *bufio.Reader) (protocol.Hello, error) {
+func (s *Source) readHello(r *bufio.Reader) (protocol.Hello, error) {
 	line, err := r.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
 		return protocol.Hello{}, fmt.Errorf("the program exited before its hello: %w", err)
@@ -242,6 +243,13 @@ func readHello(r *bufio.Reader) (protocol.Hello, error) {
 	if h.Protocol != protocol.Version {
 		return protocol.Hello{}, fmt.Errorf("the program speaks protocol %d, and the app speaks %d", h.Protocol, protocol.Version)
 	}
+	h.Source.Tabs = slices.DeleteFunc(h.Source.Tabs, func(tb task.Tab) bool {
+		if tb.ID != "" {
+			return false
+		}
+		s.logf("%s: ignoring a tab with no id in the hello", s.name())
+		return true
+	})
 	return h, nil
 }
 

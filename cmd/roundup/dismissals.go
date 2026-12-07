@@ -71,17 +71,22 @@ func loadDismissals(path string) dismissals {
 	return dismissals{entries: f.Dismissed}
 }
 
-// save writes the set to path through a temp file and a rename, so a reader never sees half a file.
+// save writes the set to path.
 func (d dismissals) save(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	data, err := json.Marshal(dismissalsFile{Version: dismissalsVersion, Dismissed: d.entries})
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "dismissed-*.tmp")
+	return writeFileAtomic(path, "dismissed-*.tmp", data)
+}
+
+// writeFileAtomic writes data to path through a temp file and a rename, so a reader never sees half a file.
+func writeFileAtomic(path, tempPattern string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
 		return err
 	}

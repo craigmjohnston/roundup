@@ -19,6 +19,8 @@ type Authored struct {
 	// ExcludeBranchPrefixes hide pull requests whose head branch starts with any of them.
 	ExcludeBranchPrefixes []string
 	conversations         map[string]cachedConversation
+	avatarURL             string
+	avatarBackoff         time.Duration
 }
 
 type cachedConversation struct {
@@ -32,11 +34,39 @@ var (
 )
 
 func NewAuthored() *Authored {
-	return &Authored{conn: newConn()}
+	return &Authored{conn: newConn(), avatarBackoff: 500 * time.Millisecond}
 }
 
 func (a *Authored) Info() task.Info {
-	return githubInfo(authoredSource, task.Section{Name: authoredSection})
+	return githubInfo(authoredSource, task.Tab{ID: authoredTab, Name: "Your pull requests", Order: 3, AvatarURL: a.avatarURL, Sort: task.TabSortNewest})
+}
+
+// LoadAvatar reads the signed-in user's avatar for the tab icon, trying again until ctx ends. Call it before Info, since the hello carries the tab.
+func (a *Authored) LoadAvatar(ctx context.Context) error {
+	for {
+		err := a.loadAvatar(ctx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(a.avatarBackoff):
+		}
+	}
+}
+
+func (a *Authored) loadAvatar(ctx context.Context) error {
+	token, err := a.token(ctx)
+	if err != nil {
+		return err
+	}
+	var data viewerAvatarData
+	if err := a.graphQL(ctx, token, viewerAvatarQuery, nil, &data); err != nil {
+		return fmt.Errorf("loading the viewer's avatar: %w", err)
+	}
+	a.avatarURL = data.Viewer.AvatarURL
+	return nil
 }
 
 // Run polls until ctx ends, then returns nil.

@@ -56,12 +56,12 @@ func runFakePlugin() {
 		runs = strings.Count(string(data), "start")
 	}
 	signIn := os.Getenv("FAKE_SIGN_IN") != ""
-	emit(map[string]any{"type": "hello", "protocol": 1, "source": map[string]any{
+	emit(map[string]any{"type": "hello", "protocol": 2, "source": map[string]any{
 		"id":        "fake",
 		"name":      "Fake",
 		"icon":      "mark",
 		"icons":     map[string]any{"mark": map[string]any{"svg": "<svg/>", "template": true}},
-		"sections":  []task.Section{{Name: "Extras", Order: 2, Fixed: true}},
+		"tabs":      fakeTabs(),
 		"canSignIn": signIn,
 	}})
 
@@ -99,6 +99,14 @@ func runFakePlugin() {
 			emit(fakeTasks("signed in"))
 		}
 	}
+}
+
+func fakeTabs() []task.Tab {
+	tabs := []task.Tab{{ID: "extras", Name: "Extras", Order: 2, Counted: true}}
+	if os.Getenv("FAKE_TAB_WITHOUT_ID") != "" {
+		tabs = append(tabs, task.Tab{Name: "Nameless", Order: 3})
+	}
+	return tabs
 }
 
 type logs struct {
@@ -177,11 +185,11 @@ func TestAFakePluginDescribesItselfAndDeliversTasks(t *testing.T) {
 	src, l := fake(t, nil)
 
 	wantInfo := task.Info{
-		ID:       "fake",
-		Name:     "Fake",
-		Icon:     "mark",
-		Icons:    map[string]task.Icon{"mark": {SVG: []byte("<svg/>"), Template: true}},
-		Sections: []task.Section{{Name: "Extras", Order: 2, Fixed: true}},
+		ID:    "fake",
+		Name:  "Fake",
+		Icon:  "mark",
+		Icons: map[string]task.Icon{"mark": {SVG: []byte("<svg/>"), Template: true}},
+		Tabs:  []task.Tab{{ID: "extras", Name: "Extras", Order: 2, Counted: true}},
 	}
 	if got := src.Info(); !reflect.DeepEqual(wantInfo, got) {
 		t.Errorf("want %+v, got %+v", wantInfo, got)
@@ -207,6 +215,17 @@ func TestAFakePluginDescribesItselfAndDeliversTasks(t *testing.T) {
 			t.Errorf("log lines: %q", l.lines)
 		}
 	})
+}
+
+func TestAHelloTabWithNoIDIsIgnored(t *testing.T) {
+	src, l := fake(t, map[string]string{"FAKE_TAB_WITHOUT_ID": "1"})
+
+	if want, got := []task.Tab{{ID: "extras", Name: "Extras", Order: 2, Counted: true}}, src.Info().Tabs; !reflect.DeepEqual(want, got) {
+		t.Errorf("want %+v, got %+v", want, got)
+	}
+	if !l.has("ignoring a tab with no id") {
+		t.Errorf("want the tab logged, got %q", l.lines)
+	}
 }
 
 func TestRefreshReachesThePlugin(t *testing.T) {
@@ -350,14 +369,14 @@ func TestOpenFails(t *testing.T) {
 	})
 
 	t.Run("when the protocol is not one the app speaks", func(t *testing.T) {
-		_, err := open(context.Background(), []string{"/bin/echo", `{"type":"hello","protocol":2,"source":{"id":"x"}}`}, opts)
-		if err == nil || !strings.Contains(err.Error(), "protocol 2") {
+		_, err := open(context.Background(), []string{"/bin/echo", `{"type":"hello","protocol":1,"source":{"id":"x"}}`}, opts)
+		if err == nil || !strings.Contains(err.Error(), "protocol 1") {
 			t.Errorf("got %v", err)
 		}
 	})
 
 	t.Run("when the hello has no source id", func(t *testing.T) {
-		_, err := open(context.Background(), []string{"/bin/echo", `{"type":"hello","protocol":1,"source":{}}`}, opts)
+		_, err := open(context.Background(), []string{"/bin/echo", `{"type":"hello","protocol":2,"source":{}}`}, opts)
 		if err == nil || !strings.Contains(err.Error(), "no source id") {
 			t.Errorf("got %v", err)
 		}
