@@ -15,6 +15,7 @@ import (
 )
 
 var readOnlyMethods = map[string]bool{
+	"activity.feed":         true,
 	"auth.test":             true,
 	"client.counts":         true,
 	"conversations.history": true,

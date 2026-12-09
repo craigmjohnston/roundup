@@ -20,6 +20,9 @@ const laterSource = "slack-later"
 //go:embed slack.svg
 var slackSVG []byte
 
+//go:embed mention.svg
+var mentionSVG []byte
+
 // Later is the task source for a workspace's Slack "Later" (saved for later) items.
 type Later struct {
 	ws        Workspace
@@ -35,6 +38,8 @@ type Later struct {
 	OnLoaded func()
 
 	publishEvery time.Duration
+	unreadDelay  time.Duration
+	unreadEvery  time.Duration
 	pingEvery    time.Duration
 	pingTimeout  time.Duration
 	minBackoff   time.Duration
@@ -53,6 +58,8 @@ func NewLater(ws Workspace) *Later {
 		cachePath:    defaultCachePath(ws),
 		authenticate: Authenticate,
 		publishEvery: 200 * time.Millisecond,
+		unreadDelay:  time.Second,
+		unreadEvery:  30 * time.Second,
 		pingEvery:    30 * time.Second,
 		pingTimeout:  10 * time.Second,
 		minBackoff:   time.Second,
@@ -62,8 +69,11 @@ func NewLater(ws Workspace) *Later {
 
 func (l *Later) Info() task.Info {
 	return task.Info{
-		ID: laterSource, Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}},
-		Tabs: []task.Tab{{ID: "slack", Name: "Slack", Order: 1, Counted: true, Sort: task.TabSortDue}},
+		ID: laterSource, Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}, "mention": {SVG: mentionSVG, Template: true}},
+		Tabs: []task.Tab{
+			{ID: todoTab, Name: "Slack to-dos", Counted: true, Sort: task.TabSortDue},
+			{ID: unreadTab, Name: "Unread mentions and DMs", Icon: "mention", Badge: "slack", Order: 1, Counted: true, Sort: task.TabSortNewest},
+		},
 	}
 }
 
@@ -124,9 +134,13 @@ func (l *Later) runConnection(ctx context.Context, cache *cache, update func([]t
 	if err != nil {
 		return false, err
 	}
+	unread, err := l.loadUnread(ctx)
+	if fatal(ctx, err) {
+		return false, err
+	}
 	defer func() { _ = cache.save() }()
 
-	v := newView(id.TeamID, items, cache)
+	v := newView(id.TeamID, items, unread, cache)
 	msgs := make(chan workerMsg, 64)
 	running := false
 	var lastPublish time.Time
@@ -169,6 +183,24 @@ func (l *Later) runConnection(ctx context.Context, cache *cache, update func([]t
 		}()
 		return true
 	}
+	unreadDone := make(chan unreadResult, 1)
+	fetching, refetch := false, false
+	var unreadSoon <-chan time.Time
+	poll := time.NewTicker(l.unreadEvery)
+	defer poll.Stop()
+	fetchUnread := func() {
+		unreadSoon = nil
+		if fetching {
+			refetch = true
+			return
+		}
+		fetching = true
+		go func() {
+			items, err := l.loadUnread(ctx)
+			unreadDone <- unreadResult{items, err}
+		}()
+	}
+
 	loaded := func() {
 		if l.OnLoaded != nil {
 			l.OnLoaded()
@@ -204,9 +236,31 @@ func (l *Later) runConnection(ctx context.Context, cache *cache, update func([]t
 			if !startWork() {
 				loaded()
 			}
+		case <-poll.C:
+			fetchUnread()
+		case <-unreadSoon:
+			fetchUnread()
+		case res := <-unreadDone:
+			fetching = false
+			if refetch {
+				refetch = false
+				fetchUnread()
+			}
+			switch {
+			case fatal(ctx, res.err):
+				return true, res.err
+			case res.err != nil, sameItems(v.unread, res.items):
+				continue
+			}
+			v.unread = res.items
+			publish()
+			startWork()
 		case data := <-events:
 			ev, ok := parseSavedEvent(data)
 			if !ok {
+				if unreadSoon == nil && changesUnread(data) {
+					unreadSoon = time.After(l.unreadDelay)
+				}
 				continue
 			}
 			var changed bool
@@ -218,6 +272,11 @@ func (l *Later) runConnection(ctx context.Context, cache *cache, update func([]t
 			startWork()
 		}
 	}
+}
+
+type unreadResult struct {
+	items []savedItem
+	err   error
 }
 
 type workerMsg struct {

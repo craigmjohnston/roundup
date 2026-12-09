@@ -240,6 +240,114 @@ func TestLater_AppliesLiveEventsToTheSnapshot(t *testing.T) {
 	}
 }
 
+func TestLater_ListsUnreadMentionsAndDMsInTheirOwnTab(t *testing.T) {
+	f := newFakeSlack(t)
+	f.channels["C1"] = map[string]any{"name": "devs"}
+	f.channels["D1"] = map[string]any{"is_im": true, "user": "U3"}
+	f.users["U1"] = "Jane Doe"
+	f.users["U3"] = "Sam"
+	f.history["C1/1.1"] = msg("1.1", "U1", "saved for later")
+	f.history["C1/1700000100.000200"] = msg("1700000100.000200", "U1", "<@U2> can you look?")
+	f.history["D1/1700000200.000300"] = msg("1700000200.000300", "U3", "got a minute?")
+	f.history["D1/1700000300.000400"] = msg("1700000300.000400", "U3", "never mind")
+	read := mention("C1", "1600000000.000100")
+	read["is_unread"] = false
+	f.setItems(item("C1", "1.1", 0, 1))
+	f.setUnread(dm("D1", "1700000200.000300"), mention("C1", "1700000100.000200"), read)
+
+	r := runSource(t, f.later())
+	got := r.settle(t)
+	conn := f.nextConn(t)
+
+	if want := []string{"C1/1.1", "D1/1700000200.000300", "C1/1700000100.000200"}; !reflect.DeepEqual(want, keys(got)) {
+		t.Fatalf("want %v, got %v", want, keys(got))
+	}
+	assertEqual(t, "", got[0].Tab)
+	assertEqual(t, "slack-unread", got[1].Tab)
+	assertEqual(t, "got a minute?", got[1].Title)
+	assertEqual(t, "DM with Sam", got[1].Detail)
+	assertEqual(t, "Sam", got[1].Person)
+	assertEqual(t, "slack://channel?id=D1&message=1700000200.000300&team=T1", got[1].URL)
+	if want := time.Unix(1700000200, 0); !want.Equal(got[1].Created) {
+		t.Errorf("want created %v, got %v", want, got[1].Created)
+	}
+	if !got[1].Due.IsZero() {
+		t.Errorf("want no due date, got %v", got[1].Due)
+	}
+	assertEqual(t, "slack-unread", got[2].Tab)
+	assertEqual(t, "Jane Doe in #devs", got[2].Detail)
+
+	t.Run("a plain channel message does not refetch", func(t *testing.T) {
+		before := len(f.callsTo("activity.feed"))
+		sendEvent(t, conn, map[string]any{"type": "message", "channel": "C1", "text": "hello"})
+		sendEvent(t, conn, map[string]any{"type": "user_typing", "channel": "D1"})
+		sendEvent(t, conn, map[string]any{"type": "saved_deleted", "saved": item("C1", "9.9", 0, 1)})
+
+		r.next(t)
+
+		assertEqual(t, itoa(before), itoa(len(f.callsTo("activity.feed"))))
+	})
+
+	t.Run("a new DM message replaces the DM's row", func(t *testing.T) {
+		f.setUnread(dm("D1", "1700000300.000400"), mention("C1", "1700000100.000200"))
+		sendEvent(t, conn, map[string]any{"type": "message", "channel": "D1", "text": "never mind"})
+
+		got := r.settle(t)
+
+		if want := []string{"C1/1.1", "D1/1700000300.000400", "C1/1700000100.000200"}; !reflect.DeepEqual(want, keys(got)) {
+			t.Fatalf("want %v, got %v", want, keys(got))
+		}
+		assertEqual(t, "never mind", got[1].Title)
+	})
+
+	t.Run("reading a mention takes it out", func(t *testing.T) {
+		f.setUnread(dm("D1", "1700000300.000400"))
+		sendEvent(t, conn, map[string]any{"type": "channel_marked", "channel": "C1", "ts": "1700000100.000200"})
+
+		got := r.until(t, func(tasks []task.Task) bool { return len(tasks) == 2 })
+
+		if want := []string{"C1/1.1", "D1/1700000300.000400"}; !reflect.DeepEqual(want, keys(got)) {
+			t.Fatalf("want %v, got %v", want, keys(got))
+		}
+	})
+
+	t.Run("a badge count change refetches", func(t *testing.T) {
+		f.setUnread()
+		sendEvent(t, conn, map[string]any{"type": "badge_counts_updated", "activity_v2": map[string]any{"at_user": 0, "dm": 0}})
+
+		got := r.until(t, func(tasks []task.Task) bool { return len(tasks) == 1 })
+
+		assertEqual(t, "C1/1.1", got[0].Key)
+	})
+
+	t.Run("a mention in a message refetches", func(t *testing.T) {
+		f.history["C1/1700000400.000500"] = msg("1700000400.000500", "U1", "<!here> standup")
+		f.setUnread(dm("D1", "1700000300.000400"), mention("C1", "1700000400.000500"))
+		sendEvent(t, conn, map[string]any{"type": "message", "channel": "C1", "text": "<!here> standup"})
+
+		got := r.until(t, func(tasks []task.Task) bool { return len(tasks) == 3 })
+
+		assertEqual(t, "C1/1700000400.000500", got[2].Key)
+	})
+}
+
+func TestLater_KeepsTheToDosWhenTheActivityFeedFails(t *testing.T) {
+	f := newFakeSlack(t)
+	f.channels["C1"] = map[string]any{"name": "devs"}
+	f.history["C1/1.1"] = msg("1.1", "U1", "saved for later")
+	f.setItems(item("C1", "1.1", 0, 1))
+	f.setUnread(mention("C1", "1.1"))
+	f.failWith("activity.feed", "ratelimited")
+
+	r := runSource(t, f.later())
+	got := r.settle(t)
+
+	if want := []string{"C1/1.1"}; !reflect.DeepEqual(want, keys(got)) {
+		t.Fatalf("want %v, got %v", want, keys(got))
+	}
+	assertEqual(t, "", got[0].Tab)
+}
+
 func TestLater_ReconnectsAfterTheConnectionDropsAndReloads(t *testing.T) {
 	f := newFakeSlack(t)
 	f.channels["C1"] = map[string]any{"name": "devs"}
@@ -312,6 +420,7 @@ func TestLater_RunFailsWithErrSessionExpired(t *testing.T) {
 		{name: "when saved.list rejects the session", method: "saved.list"},
 		{name: "when rtm.connect rejects the session", method: "rtm.connect"},
 		{name: "when auth.test rejects the session", method: "auth.test"},
+		{name: "when activity.feed rejects the session", method: "activity.feed"},
 	}
 
 	for _, tc := range tests {
@@ -369,8 +478,15 @@ func TestLater_Info(t *testing.T) {
 	if !ok || len(icon.SVG) == 0 || icon.Template {
 		t.Errorf("want the Slack logo in its own colours as icon %q, got %+v", info.Icon, info.Icons)
 	}
-	if want := []task.Tab{{ID: "slack", Name: "Slack", Order: 1, Counted: true, Sort: task.TabSortDue}}; !reflect.DeepEqual(want, info.Tabs) {
+	want := []task.Tab{
+		{ID: "slack", Name: "Slack to-dos", Counted: true, Sort: task.TabSortDue},
+		{ID: "slack-unread", Name: "Unread mentions and DMs", Icon: "mention", Badge: "slack", Order: 1, Counted: true, Sort: task.TabSortNewest},
+	}
+	if !reflect.DeepEqual(want, info.Tabs) {
 		t.Errorf("want tabs %+v, got %+v", want, info.Tabs)
+	}
+	if icon := info.Icons["mention"]; len(icon.SVG) == 0 || !icon.Template {
+		t.Errorf("want a template icon for the unread tab, got %+v", icon)
 	}
 }
 

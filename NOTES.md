@@ -51,7 +51,7 @@ The plugins in this repository are built with `protocol.ServeSource`:
 
 | Program | ID | Tab |
 |---|---|---|
-| `roundup-slack -workspace <name>` | `slack-later` | `slack`, counted |
+| `roundup-slack -workspace <name>` | `slack-later` | `slack` (to-dos), counted; `slack-unread` (unread mentions and DMs), counted, newest first |
 | `roundup-github reviews` | `github-reviews` | `github-reviews`, counted |
 | `roundup-github authored` | `github-authored` | `github-mine`, not counted, newest first, with the signed-in user's avatar |
 
@@ -116,7 +116,8 @@ The Later source (`slack-later`) uses the same session Slack's web client does. 
 1. Opens the event connection: `rtm.connect`, then a websocket with the session cookie, pinged every 30 seconds. After a failure it reconnects with a backoff from 1 second to 1 minute. A session Slack rejects returns `ErrSignedOut`.
 2. Loads every item from `saved.list` (50 per page, cursor paged) whose state is not `completed`. That includes to-dos and saved items.
 3. Applies `saved_added`, `saved_updated` and `saved_deleted` events to the set as they arrive.
-4. Resolves display text in steps, publishing after each: channels (`users.conversations`), message text (`messages.list`), then user names (`users.info`). A title shows "Loading…" until its text is known. Lookups that do not change are cached in `~/Library/Caches/roundup/slack-<workspace>.json`.
+4. Loads unread mentions and DMs into the `slack-unread` tab from `activity.feed` (`unread_only=true`, the `at_user`, `at_user_group`, `at_channel`, `at_everyone` and `dm` types, up to 4 pages of 50). A mention is its message; a DM is its latest message, so each DM is one row. It loads them again a second after a `*_marked`, `badge_counts_updated` or `activity` event, or a message in a DM or with a mention, and every 30 seconds. A failed load keeps the last list; the to-dos still show. The feed is the one behind Slack's Activity view, so a bot's DM that Slack leaves out of Activity is left out here too.
+5. Resolves display text in steps, publishing after each: channels (`users.conversations`), message text (`messages.list`), then user names (`users.info`). A title shows "Loading…" until its text is known. Lookups that do not change are cached in `~/Library/Caches/roundup/slack-<workspace>.json`.
 
 A task links to `slack://channel?team=<team>&id=<channel>&message=<ts>`, which opens the message in the desktop app. An item with no message, such as a reminder, links to `slack://open?team=<team>`. Slack's deep-link docs list only `open`, `channel`, `user`, `file`, `share-file` and `app`, and say unknown paths fall back to `slack://open`; no link opens the To-dos or Saved view.
 

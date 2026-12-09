@@ -2,6 +2,7 @@ package slack
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/craigmjohnston/roundup/task"
@@ -11,6 +12,7 @@ import (
 type view struct {
 	teamID     string
 	items      []savedItem
+	unread     []savedItem
 	cache      *cache
 	shown      map[string]resolvedItem
 	unresolved map[string]bool
@@ -18,34 +20,49 @@ type view struct {
 	requested  []string
 }
 
-func newView(teamID string, items []savedItem, c *cache) *view {
-	keep := make(map[string]bool, len(items))
-	for _, it := range items {
-		keep[it.key()] = true
-	}
-	c.prune(keep)
-	return &view{
+func newView(teamID string, items, unread []savedItem, c *cache) *view {
+	v := &view{
 		teamID:     teamID,
 		items:      items,
+		unread:     unread,
 		cache:      c,
 		shown:      map[string]resolvedItem{},
 		unresolved: map[string]bool{},
 		attempted:  map[string]bool{},
 	}
+	keep := map[string]bool{}
+	for _, it := range v.all() {
+		keep[it.key()] = true
+	}
+	c.prune(keep)
+	return v
+}
+
+func (v *view) all() []savedItem {
+	return append(slices.Clip(v.items), v.unread...)
 }
 
 func (v *view) tasks() []task.Task {
-	tasks := make([]task.Task, 0, len(v.items))
+	tasks := make([]task.Task, 0, len(v.items)+len(v.unread))
 	for _, it := range v.items {
-		title, detail, userID := v.display(it)
-		tk := it.task(v.teamID, title, detail)
-		if u, ok := v.cache.users[userID]; ok && userID != "" && !u.Bot {
-			tk.Person, tk.AvatarURL = u.Name, u.Avatar
-		}
-		tasks = append(tasks, tk)
+		tasks = append(tasks, v.task(it))
 	}
 	sortTasks(tasks)
+	for _, it := range v.unread {
+		tk := v.task(it)
+		tk.Tab = unreadTab
+		tasks = append(tasks, tk)
+	}
 	return tasks
+}
+
+func (v *view) task(it savedItem) task.Task {
+	title, detail, userID := v.display(it)
+	tk := it.task(v.teamID, title, detail)
+	if u, ok := v.cache.users[userID]; ok && userID != "" && !u.Bot {
+		tk.Person, tk.AvatarURL = u.Name, u.Avatar
+	}
+	return tk
 }
 
 // display gives an empty title until the item's text is known, and a detail with whatever parts are known.
@@ -84,7 +101,7 @@ func (v *view) channelText(id string) string {
 func (v *view) request() (lookupRequest, bool) {
 	var req lookupRequest
 	seen := map[string]bool{}
-	for _, it := range v.items {
+	for _, it := range v.all() {
 		if _, ok := v.cache.items[it.key()]; !ok && !v.attempted[it.key()] {
 			v.attempted[it.key()] = true
 			req.items = append(req.items, it)
@@ -116,8 +133,8 @@ func (v *view) merge(u lookupUpdate) {
 	for id, user := range u.users {
 		v.cache.setUser(id, user)
 	}
-	present := make(map[string]bool, len(v.items))
-	for _, it := range v.items {
+	present := map[string]bool{}
+	for _, it := range v.all() {
 		present[it.key()] = true
 	}
 	for key, r := range u.items {

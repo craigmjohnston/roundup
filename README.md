@@ -1,6 +1,6 @@
 # Roundup
 
-A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships three: Slack to-dos and saved items, pull requests waiting for your review, and your own open pull requests.
+A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships three: Slack to-dos and unread mentions and DMs, pull requests waiting for your review, and your own open pull requests.
 
 It is built on [MyGo](https://github.com/egoist/mygo).
 

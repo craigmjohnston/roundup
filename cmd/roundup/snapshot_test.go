@@ -162,6 +162,10 @@ func snapshotSources(t *testing.T) []task.Source {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mentionSVG, err := os.ReadFile("../../plugins/slack/mention.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
 	githubSVG, err := os.ReadFile("../../plugins/github/github.svg")
 	if err != nil {
 		t.Fatal(err)
@@ -169,8 +173,12 @@ func snapshotSources(t *testing.T) []task.Source {
 	github := func(id string, tabs ...task.Tab) infoSource {
 		return infoSource{task.Info{ID: id, Name: "GitHub", Icon: "github", Icons: map[string]task.Icon{"github": {SVG: githubSVG, Template: true}}, Tabs: tabs}}
 	}
-	slackTab := task.Tab{ID: "slack", Name: "Slack", Order: 1, Counted: true, Sort: task.TabSortDue}
-	slack := signInSource{infoSource: infoSource{task.Info{ID: "slack-later", Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}}, Tabs: []task.Tab{slackTab}}}, signIn: func(context.Context) error { return nil }}
+	slackTabs := []task.Tab{
+		{ID: "slack", Name: "Slack to-dos", Counted: true, Sort: task.TabSortDue},
+		{ID: "slack-unread", Name: "Unread mentions and DMs", Icon: "mention", Badge: "slack", Order: 1, Counted: true, Sort: task.TabSortNewest},
+	}
+	slackIcons := map[string]task.Icon{"slack": {SVG: slackSVG}, "mention": {SVG: mentionSVG, Template: true}}
+	slack := signInSource{infoSource: infoSource{task.Info{ID: "slack-later", Name: "Slack", Icon: "slack", Icons: slackIcons, Tabs: slackTabs}}, signIn: func(context.Context) error { return nil }}
 	reviews := task.Tab{ID: "github-reviews", Name: "Review requests", Order: 2, Counted: true, Sort: task.TabSortDue}
 	return []task.Source{slack, github("github-reviews", reviews), github("github-authored", snapshotMine), infoSource{task.Info{
 		ID:    snapshotDeploysSource,
@@ -311,6 +319,8 @@ func snapshotTasks(now time.Time) []task.Task {
 		{Key: "s3", Source: "slack-later", Title: "", Detail: "Alex Kim in #support", Created: day(5), Person: "Alex Kim"},
 		{Key: "s5", Source: "slack-later", Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
 		{Key: "s4", Source: "slack-later", Title: "Reminder to send the quarterly numbers to finance before the end of the week", Detail: "Reminder", Due: day(14), Created: day(6)},
+		{Key: "u1", Source: "slack-later", Tab: "slack-unread", Title: "Got a minute to look at the pricing page copy?", Detail: "DM with Jane Doe", Created: day(9), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
+		{Key: "u2", Source: "slack-later", Tab: "slack-unread", Title: "@Craig can you check the deploy before standup?", Detail: "Sam Lee in #devs", Created: day(8), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
 		{Key: "acme/widgets#7", Source: "github-reviews", Title: "Catch unexpected tokens in the number parser", Detail: "widgets#7 by priya", Created: day(8), Person: "Priya Patel", AvatarURL: snapshotPhotoURL("Priya Patel")},
 		{Key: "acme/widgets#8", Source: "github-reviews", Title: "Notify on stuck imports", Detail: "widgets#8 by omar, reply from priya", Created: day(9), Person: "Omar Haddad", AvatarURL: snapshotPhotoURL("Omar Haddad")},
 		pr("w12", "Paginate the table widget", "widgets#12", neutral, 20, checks("checkmark", task.ToneSuccess, "12/12")),
