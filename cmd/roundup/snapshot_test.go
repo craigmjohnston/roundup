@@ -314,10 +314,10 @@ func snapshotTasks(now time.Time) []task.Task {
 		return task.Readout{Symbol: "xmark", Tone: task.ToneDanger, Text: text, Alert: true}
 	}
 	return []task.Task{
-		{Key: "s1", Source: "slack-later", Title: "Could we add a search bar for column sorting?", Detail: "Jane Doe in #product", Due: day(10), Created: day(3), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
-		{Key: "s2", Source: "slack-later", Title: "Fix flaky checkout test", Detail: "Sam Lee in #devs", Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
-		{Key: "s3", Source: "slack-later", Title: "", Detail: "Alex Kim in #support", Created: day(5), Person: "Alex Kim"},
-		{Key: "s5", Source: "slack-later", Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
+		{Key: "s1", Source: "slack-later", Completes: true, Title: "Could we add a search bar for column sorting?", Detail: "Jane Doe in #product", Due: day(10), Created: day(3), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
+		{Key: "s2", Source: "slack-later", Completes: true, Title: "Fix flaky checkout test", Detail: "Sam Lee in #devs", Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
+		{Key: "s3", Source: "slack-later", Completes: true, Title: "", Detail: "Alex Kim in #support", Created: day(5), Person: "Alex Kim"},
+		{Key: "s5", Source: "slack-later", Completes: true, Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
 		{Key: "s4", Source: "slack-later", Title: "Reminder to send the quarterly numbers to finance before the end of the week", Detail: "Reminder", Due: day(14), Created: day(6)},
 		{Key: "u1", Source: "slack-later", Tab: "slack-unread", Title: "Got a minute to look at the pricing page copy?", Detail: "DM with Jane Doe", Created: day(9), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
 		{Key: "u2", Source: "slack-later", Tab: "slack-unread", Title: "@Craig can you check the deploy before standup?", Detail: "Sam Lee in #devs", Created: day(8), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},

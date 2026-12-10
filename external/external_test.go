@@ -83,13 +83,15 @@ func runFakePlugin() {
 	polls := 0
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
-		var m struct{ Type string }
+		var m struct{ Type, Tab, Key string }
 		_ = json.Unmarshal(in.Bytes(), &m)
 		switch m.Type {
 		case "refresh":
 			polls++
 			fmt.Fprintln(os.Stderr, "fake plugin got a refresh")
 			emit(fakeTasks(fmt.Sprint("refreshed ", polls)))
+		case "dismiss":
+			emit(fakeTasks("dismissed " + m.Tab + " " + m.Key))
 		case "sign_in":
 			if os.Getenv("FAKE_SIGN_IN_FAILS") != "" {
 				emit(map[string]any{"type": "sign_in_failed", "error": "wrong password"})
@@ -241,6 +243,17 @@ func TestRefreshReachesThePlugin(t *testing.T) {
 	}
 	refresher.Refresh()
 	if want, title := "refreshed 1", got.nextTitle(t); want != title {
+		t.Errorf("want %q, got %q", want, title)
+	}
+}
+
+func TestADismissalReachesThePlugin(t *testing.T) {
+	src, _ := fake(t, nil)
+	got, _ := run(t, src)
+	got.nextTitle(t)
+
+	src.(task.Dismisser).Dismiss("extras", "1")
+	if want, title := "dismissed extras 1", got.nextTitle(t); want != title {
 		t.Errorf("want %q, got %q", want, title)
 	}
 }

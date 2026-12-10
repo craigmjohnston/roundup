@@ -18,6 +18,8 @@ type Hooks struct {
 	Refresh func()
 	// SignIn signs in, and may open a browser. When set, the hello offers sign-in.
 	SignIn func(ctx context.Context) error
+	// Dismiss is told the tab and key of each task the person dismisses. When nil, dismissals are ignored.
+	Dismiss func(tab, key string)
 }
 
 // Serve speaks the protocol on in and out for one source until in closes or ctx ends, and then returns nil.
@@ -47,13 +49,15 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, info task.Info, run
 		select {
 		case <-ctx.Done():
 			return finish(nil)
-		case typ, ok := <-requests:
+		case req, ok := <-requests:
 			if !ok {
 				return finish(nil)
 			}
-			switch {
+			switch typ := req.Type; {
 			case typ == "refresh" && hooks.Refresh != nil:
 				hooks.Refresh()
+			case typ == "dismiss" && hooks.Dismiss != nil && req.Key != "":
+				hooks.Dismiss(req.Tab, req.Key)
 			case typ == "sign_in" && hooks.SignIn != nil && !running && !signingIn:
 				signingIn = true
 				wg.Go(func() { signInDone <- hooks.SignIn(ctx) })
@@ -98,6 +102,9 @@ func ServeSource(ctx context.Context, in io.Reader, out io.Writer, src task.Sour
 	if s, ok := src.(task.SignIn); ok {
 		hooks.SignIn = s.SignIn
 	}
+	if d, ok := src.(task.Dismisser); ok {
+		hooks.Dismiss = d.Dismiss
+	}
 	return Serve(ctx, in, out, src.Info(), src.Run, hooks)
 }
 
@@ -125,20 +132,24 @@ func (w *writer) tasks(tasks []task.Task) {
 	}{"tasks", tasks})
 }
 
-// readRequests delivers the type of each request line from the app, and closes the channel when in ends.
-func readRequests(ctx context.Context, in io.Reader) <-chan string {
-	out := make(chan string)
+type request struct {
+	Type string `json:"type"`
+	Tab  string `json:"tab"`
+	Key  string `json:"key"`
+}
+
+// readRequests delivers each request line from the app, and closes the channel when in ends.
+func readRequests(ctx context.Context, in io.Reader) <-chan request {
+	out := make(chan request)
 	go func() {
 		defer close(out)
 		r := bufio.NewReader(in)
 		for {
 			line, err := r.ReadBytes('\n')
-			var head struct {
-				Type string `json:"type"`
-			}
-			if json.Unmarshal(line, &head) == nil && head.Type != "" {
+			var req request
+			if json.Unmarshal(line, &req) == nil && req.Type != "" {
 				select {
-				case out <- head.Type:
+				case out <- req:
 				case <-ctx.Done():
 					return
 				}

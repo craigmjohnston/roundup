@@ -56,6 +56,7 @@ type signInSource struct{ *Source }
 var (
 	_ task.Source    = (*Source)(nil)
 	_ task.Refresher = (*Source)(nil)
+	_ task.Dismisser = (*Source)(nil)
 	_ task.SignIn    = signInSource{}
 )
 
@@ -132,6 +133,17 @@ func (s *Source) Run(ctx context.Context, update func([]task.Task)) error {
 func (s *Source) Refresh() {
 	if err := s.send(map[string]string{"type": "refresh"}); err != nil {
 		s.logf("%s: refresh: %v", s.name(), err)
+	}
+}
+
+// Dismiss tells the program the person dismissed its task.
+func (s *Source) Dismiss(tab, key string) {
+	msg := map[string]string{"type": "dismiss", "key": key}
+	if tab != "" {
+		msg["tab"] = tab
+	}
+	if err := s.send(msg); err != nil {
+		s.logf("%s: dismiss: %v", s.name(), err)
 	}
 }
 

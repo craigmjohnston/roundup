@@ -41,7 +41,11 @@ func (a *app) taskRow(c *ui.Context, pal palette, tk task.Task) {
 		})
 		if hovered {
 			ui.Row(c).Absolute().Top(4).Right(dismissInset).Padding(0, 0, 0, dismissPadding).Background(bg).AlignItems(ui.Center).Children(func() {
-				ui.Button(c.Key("dismiss"), "").Label("Dismiss").Size(20, 20).Padding(0).Children(func() {
+				ui.Button(c.Key("dismiss"), "").Label(dismissLabel(tk)).Size(20, 20).Padding(0).Children(func() {
+					if tk.Completes {
+						sfsymbols.Symbol(c, "checkmark.circle").Size(15)
+						return
+					}
 					ui.Icon(c, closeIcon).Size(10, 10)
 				}).OnClick(func() { a.dismiss(tk) })
 			})
@@ -50,6 +54,13 @@ func (a *app) taskRow(c *ui.Context, pal palette, tk task.Task) {
 	if row.Clicked() {
 		a.open(tk)
 	}
+}
+
+func dismissLabel(tk task.Task) string {
+	if tk.Completes {
+		return "Mark complete"
+	}
+	return "Dismiss"
 }
 
 func muted(c *ui.Context, s string) ui.Element {

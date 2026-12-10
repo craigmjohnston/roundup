@@ -133,10 +133,26 @@ func TestServe_Requests(t *testing.T) {
 		}
 	})
 
+	t.Run("a dismiss calls the hook with the task's tab and key", func(t *testing.T) {
+		got := make(chan [2]string, 1)
+		s := serve(t, testInfo, idle, protocol.Hooks{Dismiss: func(tab, key string) { got <- [2]string{tab, key} }})
+		s.Want("hello")
+		s.WriteRaw(`{"type":"dismiss","tab":"releases","key":"v1.2"}` + "\n")
+		select {
+		case d := <-got:
+			if d != [2]string{"releases", "v1.2"} {
+				t.Errorf("want releases and v1.2, got %q", d)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the dismiss hook was not called")
+		}
+	})
+
 	t.Run("a refresh with no hook, a request from the future and a malformed line change nothing", func(t *testing.T) {
 		s := serve(t, testInfo, idle, protocol.Hooks{})
 		s.Want("hello")
 		s.Send("refresh")
+		s.WriteRaw(`{"type":"dismiss","key":"1"}` + "\n")
 		s.Send("from_the_future")
 		s.WriteRaw("not json\n")
 		s.Close()

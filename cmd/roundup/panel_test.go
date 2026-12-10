@@ -128,6 +128,50 @@ func TestDismissingACountedRow(t *testing.T) {
 	}
 }
 
+type dismissSource struct {
+	pushSource
+	id        string
+	dismissed [][2]string
+}
+
+func (d *dismissSource) Info() task.Info { return task.Info{ID: d.id} }
+func (d *dismissSource) Dismiss(tab, key string) {
+	d.dismissed = append(d.dismissed, [2]string{tab, key})
+}
+
+func TestDismissingTellsTheTasksSource(t *testing.T) {
+	p := newPanel(t, inTab(item("a", "Alpha", 1), tabExtra), item("b", "Bravo", 2))
+	owner, other := &dismissSource{id: "test"}, &dismissSource{id: "other"}
+	p.a.sources = []task.Source{pushSource{}, owner, other}
+
+	p.dismiss("Alpha")
+
+	if want := [][2]string{{tabExtra, "a"}}; !slices.Equal(owner.dismissed, want) {
+		t.Errorf("source told %q, want %q", owner.dismissed, want)
+	}
+	if len(other.dismissed) != 0 {
+		t.Errorf("another source was told %q", other.dismissed)
+	}
+}
+
+func TestARowItsSourceCompletesOffersMarkComplete(t *testing.T) {
+	done := item("a", "Alpha", 1)
+	done.Completes = true
+	p := newPanel(t, done, item("b", "Bravo", 2))
+
+	p.hover("Bravo")
+	if _, ok := p.tt.AccessByRole(ui.RoleButton, "Mark complete"); ok {
+		t.Error("a row its source does not complete offers Mark complete")
+	}
+	p.hover("Alpha")
+	if err := p.tt.Click("Mark complete"); err != nil {
+		t.Fatal(err)
+	}
+
+	p.assertShows("Alpha", false)
+	p.assertShows("Bravo", true)
+}
+
 func TestDismissingKeepsThePanelOpen(t *testing.T) {
 	p := newPanel(t, item("a", "Alpha", 1), item("b", "Bravo", 2))
 	closed := 0

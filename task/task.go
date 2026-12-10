@@ -33,6 +33,8 @@ type Task struct {
 	Readouts []Readout `json:"readouts,omitempty"`
 	// Outcome counts the task in the menu bar's failed or succeeded number.
 	Outcome Outcome `json:"outcome,omitempty"`
+	// Completes draws the dismiss button as a check in a circle, for a source that marks the task complete when it is dismissed.
+	Completes bool `json:"completes,omitempty"`
 }
 
 // Tone is the colour family of a status or readout.
@@ -151,4 +153,9 @@ type SignIn interface {
 // Refresher is implemented by sources that poll, to poll now. Sources that push live updates do not implement it.
 type Refresher interface {
 	Refresh()
+}
+
+// Dismisser is implemented by sources that act on a task when the person dismisses it, such as marking it done where it came from.
+type Dismisser interface {
+	Dismiss(tab, key string)
 }

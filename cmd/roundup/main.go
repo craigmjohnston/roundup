@@ -357,6 +357,11 @@ func (a *app) dismiss(tk task.Task) {
 	if err := a.st.Dismiss(tk); err != nil {
 		log.Print("dismissals: ", err)
 	}
+	for _, src := range a.sources {
+		if d, ok := src.(task.Dismisser); ok && src.Info().ID == tk.Source {
+			d.Dismiss(tk.Tab, tk.Key)
+		}
+	}
 	a.refresh()
 }
 

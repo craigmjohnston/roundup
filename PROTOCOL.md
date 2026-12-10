@@ -79,6 +79,7 @@ A task has these fields. Only `key` is required.
 | `detail` | The left of the row's second line. |
 | `readouts` | The right of the second line, in order (see below). |
 | `outcome` | `"failed"` or `"succeeded"`. Counts the task in the menu bar's red or green number. |
+| `completes` | `true` when dismissing the task marks it complete where it came from (see `dismiss`). The dismiss button shows a check in a circle, labelled "Mark complete". |
 
 `source` is not needed: the app sets it from `source.id`.
 
@@ -123,6 +124,14 @@ The app shows `error` under the signed-out notice, so write it for the person.
 
 Check for changes now. A program that is already pushing live updates can ignore it.
 
+### `dismiss`
+
+```json
+{"type":"dismiss","tab":"releases","key":"v1.2"}
+```
+
+The person dismissed the task with this `key`, listed in `tab` (left out when the task has none). The app has already hidden it, so there is nothing to answer. A program can act on it where the task came from, such as marking it done, or ignore it.
+
 ### `sign_in`
 
 ```json
@@ -139,7 +148,7 @@ A row has a 28-point round lead on the left, two lines of text in the middle, an
 - **Title.** The first line, on one line, clipped with an ellipsis.
 - **Second line.** `detail` on the left in muted text. On the right, the `readouts` in order, with a gap between them. A readout with a `symbol` draws it in its `tone` (muted when neutral) before the text; without one it is muted text. A readout with `alert` is coloured by its tone and keeps its room before `detail` does. A task with no readouts shows its `due` date there instead.
 - **Click.** Opens `url`, then closes the panel.
-- **Dismiss.** Hides the task as it is: the app remembers `key` with `created`, and shows the task again if `created` changes. Dismissals of tasks that leave the list are forgotten.
+- **Dismiss.** Hides the task as it is: the app remembers `key` with `created`, and shows the task again if `created` changes. Dismissals of tasks that leave the list are forgotten. The app also sends the program `dismiss`. A task with `completes` shows a check in a circle instead of a cross.
 - **Symbols.** Any SF Symbol name works. The app draws a few common ones at tuned sizes (`checkmark`, `xmark`, `plusminus`, `bubble.left.fill`) and the rest at a default size.
 
 ### Tabs
@@ -193,7 +202,7 @@ In this session the program starts signed out and the person presses "Sign in". 
 
 ## Writing a source in Go
 
-The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh` and `sign_in` from the app, and a clean exit when standard input closes.
+The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh`, `dismiss` and `sign_in` from the app, and a clean exit when standard input closes.
 
 ```go
 func main() {
@@ -212,9 +221,9 @@ func main() {
 ```
 
 - `Serve(ctx, in, out, info, run, hooks)` sends the hello from `info` and calls `run`, which sends a snapshot through `update` each time the list changes and returns when `ctx` ends. It returns nil when `in` closes or `ctx` ends, and otherwise the error `run` returned.
-- `Hooks.Refresh`, when set, is called for each `refresh`. `Hooks.SignIn`, when set, makes the hello say `canSignIn` and is called for each `sign_in`; its result becomes `signed_in` or `sign_in_failed`.
+- `Hooks.Refresh`, when set, is called for each `refresh`. `Hooks.SignIn`, when set, makes the hello say `canSignIn` and is called for each `sign_in`; its result becomes `signed_in` or `sign_in_failed`. `Hooks.Dismiss`, when set, is called with the tab and key of each `dismiss`.
 - When `run` returns `task.ErrSignedOut`, `Serve` sends `signed_out`, waits for a `sign_in`, and calls `run` again after `Hooks.SignIn` succeeds. A program with no `Hooks.SignIn` exits with that error instead.
-- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh` and `SignIn` when `src` implements `task.Refresher` and `task.SignIn`.
+- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh`, `SignIn` and `Dismiss` when `src` implements `task.Refresher`, `task.SignIn` and `task.Dismisser`.
 - `protocol/protocoltest` runs a program built on `Serve` over in-memory pipes in a test, with the app's side of the conversation.
 
 Write logs to standard error, as the transport rules say; nothing else may write to standard output.
