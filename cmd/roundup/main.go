@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"errors"
 	"flag"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -24,7 +23,6 @@ import (
 	"github.com/craigmjohnston/roundup/external"
 	"github.com/craigmjohnston/roundup/install"
 	"github.com/craigmjohnston/roundup/task"
-	"github.com/egoist/mygo/plugins/sfsymbols"
 )
 
 //go:embed close.svg
@@ -42,23 +40,20 @@ const (
 )
 
 type app struct {
-	sources     []task.Source
-	openURL     func(string) error
-	closed      func()
-	st          state
-	tray        *mygo.Tray
-	panel       *mygo.Window
-	avatars     *avatarStore
-	bitmaps     map[string]*ui.Bitmap
-	icons       map[[2]string]*parsedIcon
-	configHint  string
-	list        ui.ListState
-	sectionList ui.ListState
-	fixedList   ui.ListState
-	panelHeight int
-	trayShown   trayShown
-	sortIndex   int
-	scrollTop   bool
+	sources    []task.Source
+	openURL    func(string) error
+	closed     func()
+	st         state
+	tray       *mygo.Tray
+	panel      *mygo.Window
+	avatars    *avatarStore
+	bitmaps    map[string]*ui.Bitmap
+	icons      map[[2]string]*parsedIcon
+	configHint string
+	scroll     ui.ScrollState
+	pops       map[string]*countPop
+	trayShown  trayShown
+	sortIndex  int
 }
 
 func main() {
@@ -101,6 +96,12 @@ func newApp(configPath string) (*app, error) {
 		return a, nil
 	}
 	a.useDismissals(path)
+	hiddenPath, err := hiddenTabsPath()
+	if err != nil {
+		log.Print("hidden tabs: ", err)
+		return a, nil
+	}
+	a.useHiddenTabs(hiddenPath)
 	return a, nil
 }
 
@@ -173,6 +174,7 @@ func (a *app) useSources(sources ...task.Source) {
 	a.st.noSources = len(sources) == 0
 	for _, src := range sources {
 		a.st.AddSource(src.Info())
+		_, a.st.source(src.Info().ID).canSignIn = src.(task.SignIn)
 	}
 }
 
@@ -187,6 +189,12 @@ func (a *app) useAvatars() {
 func (a *app) useDismissals(path string) {
 	a.st.dismissedPath = path
 	a.st.dismissed = loadDismissals(path)
+}
+
+func (a *app) useHiddenTabs(path string) {
+	a.st.hiddenTabsPath = path
+	a.st.hiddenTabs = loadHiddenTabs(path)
+	a.st.rebuild()
 }
 
 func (a *app) ready() {
@@ -287,9 +295,6 @@ func (a *app) signIn(src task.Source, signer task.SignIn) {
 func (a *app) refresh() {
 	a.updateTray()
 	if a.panel != nil {
-		if before := a.panelHeight; a.fitHeight() != before {
-			a.panel.SetSize(flyoutWidth, a.panelHeight)
-		}
 		a.panel.Invalidate()
 	}
 }
@@ -332,12 +337,6 @@ type trayShown struct {
 	scale   float32
 }
 
-// fitHeight records and returns the height the panel needs for its content.
-func (a *app) fitHeight() int {
-	a.panelHeight = int(a.st.layout().total)
-	return a.panelHeight
-}
-
 func (a *app) closePanel() {
 	if a.closed != nil {
 		a.closed()
@@ -358,6 +357,11 @@ func (a *app) dismiss(tk task.Task) {
 	if err := a.st.Dismiss(tk); err != nil {
 		log.Print("dismissals: ", err)
 	}
+	for _, src := range a.sources {
+		if d, ok := src.(task.Dismisser); ok && src.Info().ID == tk.Source {
+			d.Dismiss(tk.Tab, tk.Key)
+		}
+	}
 	a.refresh()
 }
 
@@ -366,12 +370,13 @@ func (a *app) toggle() {
 		a.closePanel()
 		return
 	}
+	a.pops = nil
 	a.panel = mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:         a.tray,
 		Placement:    mygo.PlacementBottom,
 		Gap:          6,
 		Width:        flyoutWidth,
-		Height:       a.fitHeight(),
+		Height:       flyoutHeight,
 		Focusable:    true,
 		Shadow:       true,
 		CornerRadius: 12,
@@ -383,96 +388,38 @@ func (a *app) toggle() {
 
 func (a *app) view(c *ui.Context) {
 	t := c.Theme()
+	pal := paletteOf(t)
 	c.Root().Background(ui.Transparent)
-	lay := a.st.layout()
-	ui.Column(c).Fill().Background(t.Surface).Children(func() {
-		a.header(c)
-		ui.Divider(c)
+	height := a.st.mainHeight()
+	ui.Column(c).Fill().Background(pal.panel).Children(func() {
+		a.strip(c, pal)
+		a.line(c, pal)
 		for _, src := range a.sources {
 			if a.st.source(src.Info().ID).signedOut {
 				a.signedOutNotice(c, src)
-				ui.Divider(c)
+				a.line(c, pal)
 			}
 		}
 		switch a.st.Mode() {
 		case modeList:
-			if a.scrollTop {
-				a.list.ScrollTo(0, ui.Start)
-				a.scrollTop = false
-			}
-			a.list.Key = func(i int) any {
-				if i >= len(a.st.tasks) {
-					return nil
-				}
-				return [2]string{a.st.tasks[i].Source, a.st.tasks[i].Key}
-			}
-			ui.List(c, &a.list, len(a.st.tasks)).Padding(6).Height(lay.main).Shrink(0).Rows(func(r ui.ListRow) {
-				a.taskRow(r, a.st.tasks[r.Index])
-			})
+			a.body(c, pal, height)
 		case modeNoSources:
-			ui.Column(c).Height(lay.main).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Padding(0, 24).Children(func() {
-				ui.Text(c, a.configHint).TextColor(t.TextMuted).TextAlign(ui.Center)
-			})
+			a.notice(c, height, a.configHint)
 		case modeEmpty:
-			ui.Column(c).Height(lay.main).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "No tasks").TextColor(t.TextMuted)
-			})
+			a.notice(c, height, "No tasks")
+		default:
+			a.notice(c, height, loadingTitle)
 		}
-		a.sectionArea(c, "sections", &a.sectionList, a.st.scrollingRows(), lay.sections)
-		a.sectionArea(c, "fixed", &a.fixedList, a.st.fixedRows(), lay.fixed)
+		a.line(c, pal)
+		a.footer(c, pal)
 	})
 }
 
-func (a *app) sectionArea(c *ui.Context, key string, state *ui.ListState, rows []row, height float32) {
-	if len(rows) == 0 {
-		return
-	}
-	ui.Divider(c)
-	state.Key = func(i int) any {
-		if i >= len(rows) {
-			return nil
-		}
-		return [2]string{rows[i].task.Source + rows[i].heading, rows[i].task.Key}
-	}
-	ui.List(c.Key(key), state, len(rows)).Padding(0, 6, 6).Height(height).Shrink(0).Rows(func(r ui.ListRow) {
-		if rw := rows[r.Index]; rw.heading != "" {
-			a.heading(r.Context, rw.heading)
-			return
-		}
-		a.taskRow(r, rows[r.Index].task)
-	})
-}
-
-func (a *app) header(c *ui.Context) {
+// notice fills the body with one muted line, centred.
+func (a *app) notice(c *ui.Context, height float32, text string) {
 	t := c.Theme()
-	ui.Row(c).Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Tasks").Bold()
-		ui.Text(c, fmt.Sprint(len(a.st.tasks))).TextColor(t.TextMuted)
-		ui.Spacer(c)
-		a.sortMenu(c)
-	})
-}
-
-var sortLabels = []string{"Due date", "Date added"}
-
-func (a *app) sortMenu(c *ui.Context) {
-	t := c.Theme()
-	trigger := ui.Row(c.Key("sort")).Padding(3, 6).Radius(5).Gap(5).AlignItems(ui.Center).Label("Sort by")
-	if trigger.Hovered() {
-		trigger.Background(t.SurfaceHover)
-	}
-	trigger.Children(func() {
-		sfsymbols.Symbol(c, "arrow.up.arrow.down").Size(11).Color(t.TextMuted).Weight(sfsymbols.Medium)
-		ui.Text(c, sortLabels[a.sortIndex]).TextColor(t.TextMuted).SingleLine()
-	})
-	trigger.Menu(func(m *ui.Menu) {
-		for i, label := range sortLabels {
-			if m.Item(label).Checked(a.sortIndex == i).Chosen() {
-				a.sortIndex = i
-				a.st.SetSort(sortMode(i))
-				a.scrollTop = true
-			}
-		}
+	ui.Column(c).Height(height).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Padding(0, 24).Children(func() {
+		ui.Text(c, text).FontSize(13).TextColor(t.TextMuted).TextAlign(ui.Center)
 	})
 }
 
@@ -481,10 +428,10 @@ func (a *app) signedOutNotice(c *ui.Context, src task.Source) {
 	info := src.Info()
 	ss := a.st.source(info.ID)
 	signer, canSignIn := src.(task.SignIn)
-	ui.Column(c).Padding(8, 16).Gap(4).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Height(a.st.noticeHeight(info.ID)).Shrink(0).Padding(8, 14).Gap(4).Children(func() {
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			a.sourceIcon(c, info.ID, iconSize)
-			ui.Text(c, info.Name+" is signed out").FontSize(12).Grow(1).SingleLine()
+			ui.Text(c, info.Name+" is signed out").FontSize(13).Grow(1).SingleLine()
 			if !canSignIn {
 				return
 			}
@@ -495,13 +442,13 @@ func (a *app) signedOutNotice(c *ui.Context, src task.Source) {
 			ui.Button(c.Key("signin-"+info.ID), label).Disabled(ss.signingIn).OnClick(func() { a.signIn(src, signer) })
 		})
 		if ss.signInErr != "" {
-			ui.Text(c, ss.signInErr).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, ss.signInErr).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		}
 	})
 }
 
 // leading draws a row's 28-point round lead: the person's photo with the source badge, or the source on a tile.
-func (a *app) leading(c *ui.Context, tk task.Task, rowBackground ui.Color) {
+func (a *app) leading(c *ui.Context, tk task.Task, pal palette, rowBackground ui.Color) {
 	t := c.Theme()
 	if tk.Person == "" {
 		ui.Row(c).Size(leadSize, leadSize).Radius(leadSize / 2).Background(t.SurfaceHover).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -511,7 +458,7 @@ func (a *app) leading(c *ui.Context, tk task.Task, rowBackground ui.Color) {
 	}
 	ui.Box(c).Size(leadSize, leadSize).Children(func() {
 		ui.Avatar(c, tk.Person, a.photo(tk.AvatarURL)).Size(leadSize, leadSize)
-		a.cornerBadge(c, tk, rowBackground)
+		a.cornerBadge(c, tk, pal, rowBackground)
 	})
 }
 
@@ -533,11 +480,6 @@ func (a *app) photo(avatarURL string) *ui.Bitmap {
 	}
 	a.bitmaps[avatarURL] = bmp
 	return bmp
-}
-
-func (a *app) heading(c *ui.Context, name string) {
-	t := c.Theme()
-	ui.Text(c, name).FontSize(11).Bold().TextColor(t.TextMuted).SingleLine().Padding(14, 10, 4)
 }
 
 func trayIcon() []byte {

@@ -19,7 +19,7 @@ Add the program to the app's configuration file (see the README):
 
 ## Lifecycle
 
-1. The app starts `command` and waits up to 10 seconds for the first line, which must be `hello`. It needs the hello to know the source's name, icons and sections before it draws anything. If there is no valid hello in time, the app logs why, stops the program and runs without the source until the app is restarted.
+1. The app starts `command` and waits up to 10 seconds for the first line, which must be `hello`. It needs the hello to know the source's name, icons and tabs before it draws anything. If there is no valid hello in time, the app logs why, stops the program and runs without the source until the app is restarted.
 2. The program sends `tasks` whenever its list changes.
 3. The app sends `refresh` when the panel opens and when the Mac wakes, as a request to check for changes now.
 4. When the program exits, the app logs it and starts it again 30 seconds later. The new run starts with a new `hello`; the app keeps using the description from the first one. Until the new run sends `tasks`, the app keeps showing the last list.
@@ -34,24 +34,24 @@ A line that is not valid JSON, or a `tasks` line whose tasks do not decode, is l
 Must be the first line.
 
 ```json
-{"type":"hello","protocol":1,"source":{
+{"type":"hello","protocol":2,"source":{
   "id":"example",
   "name":"Example",
   "icon":"mark",
   "icons":{"mark":{"svg":"<svg ...>","template":true}},
-  "sections":[{"name":"Releases","order":1,"fixed":true}],
+  "tabs":[{"id":"releases","name":"Releases","order":1,"counted":true,"sort":"newest"}],
   "canSignIn":false
 }}
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `protocol` | Always `1`. The app rejects the program otherwise. |
+| `protocol` | Always `2`. The app rejects the program otherwise. |
 | `source.id` | Required. Stable and unique across sources. It keys the person's dismissals, so do not change it. |
 | `source.name` | How people see the source, as in "Example is signed out". Defaults to `id`. |
 | `source.icon` | The key in `icons` of the source's mark: drawn on the grey tile that leads a row with no person or status, and on the corner of a status or photo lead unless a task names a `badge`. |
 | `source.icons` | Named icons. Each is `{"svg": "<svg markup as a string>", "template": bool}`. A `template` icon is drawn in the text colour, so give it a single colour; any other icon is drawn in its own colours. |
-| `source.sections` | The headings this source puts tasks under (see Sections). |
+| `source.tabs` | The tabs this source puts tasks in (see Tabs). A source that lists none gets one default tab. |
 | `source.canSignIn` | `true` when the program handles `sign_in`. The app then shows a "Sign in" button while the source is signed out. |
 
 ### `tasks`
@@ -66,19 +66,20 @@ A task has these fields. Only `key` is required.
 
 | Field | Meaning |
 | --- | --- |
-| `key` | Unique within the source and stable across updates. Dismissals and row identity depend on it. Another source's task in the same section with the same key is the same row (see [Sections](#sections)). |
+| `key` | Unique within the source and stable across updates. Dismissals and row identity depend on it. Another source's task in the same tab with the same key is the same row (see [Tabs](#tabs)). |
 | `title` | The row's first line. Empty shows a muted "Loading…", for a title you are still fetching. |
 | `url` | Opened when the row is clicked. |
 | `due` | When the task is due. Sorts the list and shows as "due 3 Feb" on a row with no readouts. |
-| `created` | When the task appeared. Sorts the list and the sections. Changing it makes a dismissed task show again. |
+| `created` | When the task appeared. Sorts the list. Changing it makes a dismissed task show again. |
 | `person` | The display name of whoever the task is from. Empty when it is from no one. |
 | `avatarUrl` | Where the person's profile photo can be downloaded. |
-| `section` | Lists the task under that heading below the main list and leaves it out of the count. |
+| `tab` | The `id` of the tab the task is listed in. Empty means the source's first tab, or its default tab. |
 | `lead` | `{"symbol": "<SF Symbol name>", "tone": "<tone>"}`. Leads the row with a status circle. |
 | `badge` | A key in the source's `icons`: the mark on the lead's corner instead of the source icon. |
 | `detail` | The left of the row's second line. |
 | `readouts` | The right of the second line, in order (see below). |
 | `outcome` | `"failed"` or `"succeeded"`. Counts the task in the menu bar's red or green number. |
+| `completes` | `true` when dismissing the task marks it complete where it came from (see `dismiss`). The dismiss button shows a check in a circle, labelled "Mark complete". |
 
 `source` is not needed: the app sets it from `source.id`.
 
@@ -123,6 +124,14 @@ The app shows `error` under the signed-out notice, so write it for the person.
 
 Check for changes now. A program that is already pushing live updates can ignore it.
 
+### `dismiss`
+
+```json
+{"type":"dismiss","tab":"releases","key":"v1.2"}
+```
+
+The person dismissed the task with this `key`, listed in `tab` (left out when the task has none). The app has already hidden it, so there is nothing to answer. A program can act on it where the task came from, such as marking it done, or ignore it.
+
 ### `sign_in`
 
 ```json
@@ -139,24 +148,36 @@ A row has a 28-point round lead on the left, two lines of text in the middle, an
 - **Title.** The first line, on one line, clipped with an ellipsis.
 - **Second line.** `detail` on the left in muted text. On the right, the `readouts` in order, with a gap between them. A readout with a `symbol` draws it in its `tone` (muted when neutral) before the text; without one it is muted text. A readout with `alert` is coloured by its tone and keeps its room before `detail` does. A task with no readouts shows its `due` date there instead.
 - **Click.** Opens `url`, then closes the panel.
-- **Dismiss.** Hides the task as it is: the app remembers `key` with `created`, and shows the task again if `created` changes. Dismissals of tasks that leave the list are forgotten.
+- **Dismiss.** Hides the task as it is: the app remembers `key` with `created`, and shows the task again if `created` changes. Dismissals of tasks that leave the list are forgotten. The app also sends the program `dismiss`. A task with `completes` shows a check in a circle instead of a cross.
 - **Symbols.** Any SF Symbol name works. The app draws a few common ones at tuned sizes (`checkmark`, `xmark`, `plusminus`, `bubble.left.fill`) and the rest at a default size.
 
-### Order and count
+### Tabs
 
-- The main list is the tasks with no `section`. It is sorted by `due`, soonest first, with tasks that have no due date after them in order of `created`; the person can switch it to newest `created` first.
-- The number on the panel header and in the menu bar counts the main list only. The menu bar also shows the number of tasks with outcome `failed` (red) and `succeeded` (green), counted across the main list and the sections.
+The panel shows one tab for each tab id, and lists the shown tabs' tasks one after another, each tab as a foldout under its name while more than one shown tab has tasks. A source describes its tabs in `source.tabs`, and puts each task in one with `tab`. A tab has these fields:
 
-### Sections
+| Field | Meaning |
+| --- | --- |
+| `id` | Required; a tab with an empty `id` is ignored. Tabs with the same `id` from different sources are one tab. |
+| `name` | Shown in the tab's tooltip and as its heading in All. Defaults to `id`. |
+| `icon` | A key in the source's `icons`, drawn on the tab. Defaults to the source's `icon`. |
+| `avatarUrl` | Where a photo can be downloaded, drawn as a badge on the corner of the tab's icon. |
+| `badge` | A key in the source's `icons`, drawn small on the lower-right corner of the tab's icon when it has no `avatarUrl`. |
+| `order` | Lower sorts first. Tabs with equal `order` sort by `name`. |
+| `counted` | `true` counts the tab's tasks in the menu bar number. |
+| `sort` | `"due"` follows the panel's sort button: soonest `due` first, with tasks that have no due date after them in order of `created`. `"newest"` puts the newest `created` first. Defaults to `"due"`. |
 
-A task with a `section` is listed under that heading below the main list, newest `created` first. The heading's layout comes from the matching entry in `source.sections`:
+A source that lists no tabs gets one default tab: its `id` is the source's `id`, and its name and icon come from the source, and it is counted and sorted by `due`. A task that names a tab the source does not list gets a tab with that `id` as its name, not counted.
 
-- `order`: lower sorts first. Sections with equal `order` sort by name. A section a task names without declaring it has order 0.
-- `fixed`: a fixed section shows in full and never scrolls, and goes below the scrolling sections. Others share the panel's height with the main list and scroll.
+Tabs with the same `id` from different sources are one tab, defined by the source with the lowest `id`. The tab's icon is looked up in that source's `icons`.
 
-Sections from different sources with the same `name` are one section; the definition from the source with the lowest `id` wins.
+Tasks from different sources with the same `tab` and `key` are one row: the one with the newest `created` shows, unless it is dismissed. A source can carry on another source's row this way, such as a deploy following the pull request it ships.
 
-Tasks from different sources with the same `section` and `key` are one row: the one with the newest `created` shows, unless it is dismissed. A source can carry on another source's row this way, such as a deploy following the pull request it ships.
+The person can hide tabs. The app remembers which, and keeps showing every tab's count.
+
+### Counts
+
+- The number in the menu bar counts the tasks in counted tabs, whether or not the person has hidden the tab.
+- The menu bar also shows the number of tasks with outcome `failed` (red) and `succeeded` (green), counted across every tab.
 
 ### The empty and signed-out states
 
@@ -168,20 +189,20 @@ Tasks from different sources with the same `section` and `key` are one row: the 
 `>` is a line the program writes, `<` a line the app writes.
 
 ```
-> {"type":"hello","protocol":1,"source":{"id":"builds","name":"Builds","icon":"mark","icons":{"mark":{"svg":"<svg viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>","template":true}},"sections":[{"name":"Builds","order":1}],"canSignIn":true}}
+> {"type":"hello","protocol":2,"source":{"id":"builds","name":"Builds","icon":"mark","icons":{"mark":{"svg":"<svg viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>","template":true}},"tabs":[{"id":"builds","name":"Builds","order":1,"counted":true}],"canSignIn":true}}
 > {"type":"signed_out"}
 < {"type":"sign_in"}
 > {"type":"signed_in"}
-> {"type":"tasks","tasks":[{"key":"b-41","title":"Build 41 on main","url":"https://ci.example/b/41","created":"2026-11-16T09:30:00Z","section":"Builds","lead":{"symbol":"xmark","tone":"danger"},"detail":"main","outcome":"failed","readouts":[{"symbol":"xmark","tone":"danger","text":"tests failed","alert":true},{"since":"2026-11-16T09:41:00Z","clock":"ago"}]},{"key":"b-42","title":"Build 42 on main","url":"https://ci.example/b/42","created":"2026-11-16T09:50:00Z","section":"Builds","lead":{"symbol":"ellipsis","tone":"accent"},"detail":"main","readouts":[{"since":"2026-11-16T09:50:00Z","clock":"elapsed"}]}]}
+> {"type":"tasks","tasks":[{"key":"b-41","title":"Build 41 on main","url":"https://ci.example/b/41","created":"2026-11-16T09:30:00Z","tab":"builds","lead":{"symbol":"xmark","tone":"danger"},"detail":"main","outcome":"failed","readouts":[{"symbol":"xmark","tone":"danger","text":"tests failed","alert":true},{"since":"2026-11-16T09:41:00Z","clock":"ago"}]},{"key":"b-42","title":"Build 42 on main","url":"https://ci.example/b/42","created":"2026-11-16T09:50:00Z","tab":"builds","lead":{"symbol":"ellipsis","tone":"accent"},"detail":"main","readouts":[{"since":"2026-11-16T09:50:00Z","clock":"elapsed"}]}]}
 < {"type":"refresh"}
 > {"type":"tasks","tasks":[]}
 ```
 
-In this session the program starts signed out and the person presses "Sign in". After the sign-in it lists a failed build and a running one under a "Builds" heading, and then, after a refresh, no builds at all.
+In this session the program starts signed out and the person presses "Sign in". After the sign-in it lists a failed build and a running one in the "Builds" tab, and then, after a refresh, no builds at all.
 
 ## Writing a source in Go
 
-The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh` and `sign_in` from the app, and a clean exit when standard input closes.
+The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh`, `dismiss` and `sign_in` from the app, and a clean exit when standard input closes.
 
 ```go
 func main() {
@@ -200,9 +221,9 @@ func main() {
 ```
 
 - `Serve(ctx, in, out, info, run, hooks)` sends the hello from `info` and calls `run`, which sends a snapshot through `update` each time the list changes and returns when `ctx` ends. It returns nil when `in` closes or `ctx` ends, and otherwise the error `run` returned.
-- `Hooks.Refresh`, when set, is called for each `refresh`. `Hooks.SignIn`, when set, makes the hello say `canSignIn` and is called for each `sign_in`; its result becomes `signed_in` or `sign_in_failed`.
+- `Hooks.Refresh`, when set, is called for each `refresh`. `Hooks.SignIn`, when set, makes the hello say `canSignIn` and is called for each `sign_in`; its result becomes `signed_in` or `sign_in_failed`. `Hooks.Dismiss`, when set, is called with the tab and key of each `dismiss`.
 - When `run` returns `task.ErrSignedOut`, `Serve` sends `signed_out`, waits for a `sign_in`, and calls `run` again after `Hooks.SignIn` succeeds. A program with no `Hooks.SignIn` exits with that error instead.
-- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh` and `SignIn` when `src` implements `task.Refresher` and `task.SignIn`.
+- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh`, `SignIn` and `Dismiss` when `src` implements `task.Refresher`, `task.SignIn` and `task.Dismisser`.
 - `protocol/protocoltest` runs a program built on `Serve` over in-memory pipes in a test, with the app's side of the conversation.
 
 Write logs to standard error, as the transport rules say; nothing else may write to standard output.

@@ -659,5 +659,6 @@ func TestReviewsInfo(t *testing.T) {
 	assertEqual(t, "GitHub", info.Name)
 	icon := info.Icons[info.Icon]
 	assertEqual(t, true, icon.Template && len(icon.SVG) > 0)
-	assertEqual(t, 0, len(info.Sections))
+	assertEqual(t, 1, len(info.Tabs))
+	assertEqual(t, task.Tab{ID: "github-reviews", Name: "Review requests", Order: 2, Counted: true, Sort: task.TabSortDue}, info.Tabs[0])
 }

@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	authoredSource  = "github-authored"
-	authoredSection = "Pull requests"
+	authoredSource = "github-authored"
+	authoredTab    = "github-mine"
 )
 
 // Pull request statuses. Attention means the author has something to act on.
@@ -51,7 +51,7 @@ func openTask(pr authoredPR, unanswered int) task.Task {
 		Detail:   st.Ref,
 		URL:      pr.URL,
 		Created:  pr.CreatedAt,
-		Section:  authoredSection,
+		Tab:      authoredTab,
 		Lead:     st.lead(),
 		Readouts: st.readouts(),
 	}

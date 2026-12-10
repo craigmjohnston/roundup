@@ -11,6 +11,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,6 +56,7 @@ type signInSource struct{ *Source }
 var (
 	_ task.Source    = (*Source)(nil)
 	_ task.Refresher = (*Source)(nil)
+	_ task.Dismisser = (*Source)(nil)
 	_ task.SignIn    = signInSource{}
 )
 
@@ -131,6 +133,17 @@ func (s *Source) Run(ctx context.Context, update func([]task.Task)) error {
 func (s *Source) Refresh() {
 	if err := s.send(map[string]string{"type": "refresh"}); err != nil {
 		s.logf("%s: refresh: %v", s.name(), err)
+	}
+}
+
+// Dismiss tells the program the person dismissed its task.
+func (s *Source) Dismiss(tab, key string) {
+	msg := map[string]string{"type": "dismiss", "key": key}
+	if tab != "" {
+		msg["tab"] = tab
+	}
+	if err := s.send(msg); err != nil {
+		s.logf("%s: dismiss: %v", s.name(), err)
 	}
 }
 
@@ -212,7 +225,7 @@ func (s *Source) start(ctx context.Context) (*proc, protocol.Hello, error) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		h, err := readHello(p.stdout)
+		h, err := s.readHello(p.stdout)
 		got <- result{h, err}
 	}()
 	select {
@@ -230,7 +243,7 @@ func (s *Source) start(ctx context.Context) (*proc, protocol.Hello, error) {
 	}
 }
 
-func readHello(r *bufio.Reader) (protocol.Hello, error) {
+func (s *Source) readHello(r *bufio.Reader) (protocol.Hello, error) {
 	line, err := r.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
 		return protocol.Hello{}, fmt.Errorf("the program exited before its hello: %w", err)
@@ -242,6 +255,13 @@ func readHello(r *bufio.Reader) (protocol.Hello, error) {
 	if h.Protocol != protocol.Version {
 		return protocol.Hello{}, fmt.Errorf("the program speaks protocol %d, and the app speaks %d", h.Protocol, protocol.Version)
 	}
+	h.Source.Tabs = slices.DeleteFunc(h.Source.Tabs, func(tb task.Tab) bool {
+		if tb.ID != "" {
+			return false
+		}
+		s.logf("%s: ignoring a tab with no id in the hello", s.name())
+		return true
+	})
 	return h, nil
 }
 

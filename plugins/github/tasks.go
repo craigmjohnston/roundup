@@ -106,7 +106,7 @@ func replyTask(viewer string, bots []string, pr pullRequest) (task.Task, bool) {
 		Key:     key(pr),
 		Source:  reviewsSource,
 		Title:   pr.Title,
-		Detail:  detail(pr) + " · reply from " + login(newest.Author),
+		Detail:  detail(pr) + ", reply from " + login(newest.Author),
 		URL:     newest.URL,
 		Created: newest.CreatedAt,
 	}
@@ -124,7 +124,7 @@ func key(pr pullRequest) string {
 
 func detail(pr pullRequest) string {
 	_, repo, _ := strings.Cut(pr.Repository.NameWithOwner, "/")
-	return fmt.Sprintf("%s#%d · %s", repo, pr.Number, login(pr.Author))
+	return fmt.Sprintf("%s#%d by %s", repo, pr.Number, login(pr.Author))
 }
 
 func isViewer(viewer string, a *actor) bool {
@@ -154,7 +154,7 @@ func whoFrom(a *actor, bots []string) (name, avatarURL string) {
 func sameTasks(a, b []task.Task) bool {
 	return slices.EqualFunc(a, b, func(x, y task.Task) bool {
 		return x.Key == y.Key && x.Source == y.Source && x.Title == y.Title && x.Detail == y.Detail &&
-			x.URL == y.URL && x.Person == y.Person && x.AvatarURL == y.AvatarURL && x.Section == y.Section &&
+			x.URL == y.URL && x.Person == y.Person && x.AvatarURL == y.AvatarURL && x.Tab == y.Tab &&
 			x.Due.Equal(y.Due) && x.Created.Equal(y.Created) && x.Badge == y.Badge && x.Outcome == y.Outcome &&
 			sameLead(x.Lead, y.Lead) && slices.EqualFunc(x.Readouts, y.Readouts, sameReadout)
 	})

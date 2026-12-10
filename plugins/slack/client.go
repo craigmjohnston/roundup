@@ -15,6 +15,7 @@ import (
 )
 
 var readOnlyMethods = map[string]bool{
+	"activity.feed":         true,
 	"auth.test":             true,
 	"client.counts":         true,
 	"conversations.history": true,
@@ -65,6 +66,16 @@ func (c *Client) Call(ctx context.Context, method string, params url.Values) ([]
 	if !readOnlyMethods[method] {
 		return nil, fmt.Errorf("method %q is not on the read-only list", method)
 	}
+	return c.post(ctx, method, params)
+}
+
+// markCompleted ticks a saved message off, as Slack's To-dos list does.
+func (c *Client) markCompleted(ctx context.Context, channel, ts string) error {
+	_, err := c.post(ctx, "saved.update", url.Values{"item_type": {"message"}, "item_id": {channel}, "ts": {ts}, "mark": {"completed"}, "todo_state": {"completed"}})
+	return err
+}
+
+func (c *Client) post(ctx context.Context, method string, params url.Values) ([]byte, error) {
 	sess, err := c.loadSess()
 	if errors.Is(err, errNoSession) {
 		return nil, task.ErrSignedOut

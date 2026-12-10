@@ -21,8 +21,8 @@ type Task struct {
 	Person string `json:"person,omitempty"`
 	// AvatarURL is where Person's profile photo can be downloaded; empty when there is none.
 	AvatarURL string `json:"avatarUrl,omitempty"`
-	// Section, when set, lists the task under that heading below the main list and leaves it out of the count.
-	Section string `json:"section,omitempty"`
+	// Tab is the ID of the tab the task is listed in; empty means the source's first declared tab, or its default tab.
+	Tab string `json:"tab,omitempty"`
 	// Lead, when set, leads the row with a status circle instead of the person's photo or the source tile.
 	Lead *Status `json:"lead,omitempty"`
 	// Badge names an icon from the source's Info.Icons to show on the lead's corner instead of the source icon.
@@ -33,6 +33,8 @@ type Task struct {
 	Readouts []Readout `json:"readouts,omitempty"`
 	// Outcome counts the task in the menu bar's failed or succeeded number.
 	Outcome Outcome `json:"outcome,omitempty"`
+	// Completes draws the dismiss button as a check in a circle, for a source that marks the task complete when it is dismissed.
+	Completes bool `json:"completes,omitempty"`
 }
 
 // Tone is the colour family of a status or readout.
@@ -93,8 +95,8 @@ type Info struct {
 	// Icon is the key in Icons of the source's mark.
 	Icon  string
 	Icons map[string]Icon
-	// Sections are the headings the source puts tasks under.
-	Sections []Section
+	// Tabs are the tabs the source puts tasks in; a source with none gets one default tab named after it.
+	Tabs []Tab
 }
 
 // Icon is an SVG a source supplies.
@@ -104,13 +106,33 @@ type Icon struct {
 	Template bool
 }
 
-// Section orders and lays out a heading.
-type Section struct {
-	Name string `json:"name"`
-	// Order sorts lower first; sections with equal order sort by name.
+// TabSort is how a tab orders its tasks.
+type TabSort string
+
+const (
+	// TabSortDue follows the panel's sort button.
+	TabSortDue TabSort = "due"
+	// TabSortNewest puts the newest created first.
+	TabSortNewest TabSort = "newest"
+)
+
+// Tab is a source's way of grouping tasks. Tabs with the same ID from different sources are one tab, defined by the source with the lowest ID.
+type Tab struct {
+	ID string `json:"id"`
+	// Name is shown in the tab's tooltip and as its heading in All; it defaults to the ID.
+	Name string `json:"name,omitempty"`
+	// Icon is the key in the source's Icons; it defaults to the source's Icon.
+	Icon string `json:"icon,omitempty"`
+	// AvatarURL is where a photo drawn as a badge on the tab's icon can be downloaded.
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	// Badge is a key in the source's Icons, drawn small on the lower-right corner of the tab's icon when it has no AvatarURL.
+	Badge string `json:"badge,omitempty"`
+	// Order sorts lower first; tabs with equal order sort by name.
 	Order int `json:"order,omitempty"`
-	// Fixed sections show in full and never scroll; they go below the scrolling ones.
-	Fixed bool `json:"fixed,omitempty"`
+	// Counted counts the tab's tasks in the menu bar number.
+	Counted bool `json:"counted,omitempty"`
+	// Sort defaults to TabSortDue.
+	Sort TabSort `json:"sort,omitempty"`
 }
 
 // ErrSignedOut is what Run returns when the source needs the person to sign in.
@@ -131,4 +153,9 @@ type SignIn interface {
 // Refresher is implemented by sources that poll, to poll now. Sources that push live updates do not implement it.
 type Refresher interface {
 	Refresh()
+}
+
+// Dismisser is implemented by sources that act on a task when the person dismisses it, such as marking it done where it came from.
+type Dismisser interface {
+	Dismiss(tab, key string)
 }

@@ -74,7 +74,7 @@ func TestLater_ChannelNamesArriveBeforeTitlesAndRowsFillIn(t *testing.T) {
 
 	assertEqual(t, "", withChannel[0].Title)
 	assertEqual(t, "first", final[0].Title)
-	assertEqual(t, "#devs · Jane", final[0].Detail)
+	assertEqual(t, "Jane in #devs", final[0].Detail)
 	assertEqual(t, "second", final[1].Title)
 }
 
@@ -150,8 +150,8 @@ func TestLater_UsesBulkLookupsAndFallsBackForWhatTheyOmit(t *testing.T) {
 
 	got := r.settle(t)
 
-	assertEqual(t, "#old · Bob", got[1].Detail)
-	assertEqual(t, "#devs · Jane", got[0].Detail)
+	assertEqual(t, "Bob in #old", got[1].Detail)
+	assertEqual(t, "Jane in #devs", got[0].Detail)
 	conv := f.callsTo("users.conversations")
 	assertEqual(t, "1", itoa(len(conv)))
 	assertEqual(t, "public_channel,private_channel,mpim,im", conv[0].params.Get("types"))

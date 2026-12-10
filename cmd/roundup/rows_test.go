@@ -13,11 +13,18 @@ import (
 )
 
 const (
-	sectionFirst = "First"
-	sectionFixed = "Fixed"
+	tabMain  = "Main"
+	tabFirst = "First"
+	tabFixed = "Fixed"
+	tabExtra = "Extras"
 )
 
-var testInfo = markInfo("test", task.Section{Name: sectionFirst}, task.Section{Name: sectionFixed, Order: 2, Fixed: true})
+var testInfo = markInfo("test",
+	task.Tab{ID: tabMain, Name: tabMain, Order: -1, Counted: true},
+	task.Tab{ID: tabExtra, Name: tabExtra, Sort: task.TabSortNewest},
+	task.Tab{ID: tabFirst, Name: tabFirst, Sort: task.TabSortNewest},
+	task.Tab{ID: tabFixed, Name: tabFixed, Order: 2, Sort: task.TabSortNewest},
+)
 
 var (
 	markRed  = color.NRGBA{R: 0xcc, A: 255}
@@ -25,11 +32,11 @@ var (
 )
 
 // markInfo describes a source with a red mark as its icon and a blue one as a badge.
-func markInfo(id string, sections ...task.Section) task.Info {
+func markInfo(id string, tabs ...task.Tab) task.Info {
 	square := func(fill string) task.Icon {
 		return task.Icon{SVG: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11"><rect width="11" height="11" fill="` + fill + `"/></svg>`)}
 	}
-	return task.Info{ID: id, Name: "Test", Icon: "mark", Icons: map[string]task.Icon{"mark": square("#cc0000"), "alt": square("#0000cc")}, Sections: sections}
+	return task.Info{ID: id, Name: "Test", Icon: "mark", Icons: map[string]task.Icon{"mark": square("#cc0000"), "alt": square("#0000cc")}, Tabs: tabs}
 }
 
 func successLead(symbol string) task.Status {
@@ -40,12 +47,12 @@ func neutralLead(symbol string) task.Status {
 }
 
 func leadRow(key, title string, lead task.Status, detail string, readouts ...task.Readout) task.Task {
-	return task.Task{Source: "test", Key: key, Title: title, URL: "https://example.com/" + key, Created: day(5), Section: sectionFirst, Lead: &lead, Detail: detail, Readouts: readouts}
+	return task.Task{Source: "test", Key: key, Title: title, URL: "https://example.com/" + key, Created: day(5), Tab: tabFirst, Lead: &lead, Detail: detail, Readouts: readouts}
 }
 
 func fixedLeadRow(key, title string, lead task.Status, detail string, readouts ...task.Readout) task.Task {
 	tk := leadRow(key, title, lead, detail, readouts...)
-	tk.Section = sectionFixed
+	tk.Tab = tabFixed
 	return tk
 }
 
@@ -344,18 +351,18 @@ func TestDismissingAndClickingWorkOnRowsWithLeadsAndReadouts(t *testing.T) {
 	}
 }
 
-func TestSectionsKeepTheirOrderAndStayOutOfTheCount(t *testing.T) {
+func TestTabsKeepTheirOrderAndUncountedTabsStayOutOfTheCount(t *testing.T) {
 	p := newPanel(t,
 		item("a", "Alpha", 1),
-		inSection(item("z", "Zeta row", 2), "Zeta"),
+		inTab(item("z", "Zeta row", 2), "Zeta"),
 		fixedLeadRow("d", "Fixed row", successLead("checkmark"), "l#1", ago(time.Now())),
 		leadRow("pr", "First row", neutralLead("ellipsis"), "w#1"))
 	p.tt.Frame()
 
-	p.assertY(sectionFirst, "First row", true)
+	p.assertY(tabFirst, "First row", true)
 	p.assertY("First row", "Zeta", true)
-	p.assertY("Zeta row", sectionFixed, true)
-	p.assertY(sectionFixed, "Fixed row", true)
+	p.assertY("Zeta row", tabFixed, true)
+	p.assertY(tabFixed, "Fixed row", true)
 	p.assertCount(1)
 }
 

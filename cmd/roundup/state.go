@@ -25,34 +25,42 @@ type sourceState struct {
 	signedOut bool
 	signingIn bool
 	signInErr string
+	// canSignIn is set when the source offers a Sign in button.
+	canSignIn bool
 }
 
 // state is the data the panel and tray show; it is only touched from the main thread.
 type state struct {
 	sources map[string]*sourceState
 	sort    sortMode
-	// tasks is the main list: visible tasks with no section, in sort order.
-	tasks []task.Task
-	// sections are the headed blocks below the main list, in display order.
-	sections []section
+	// tabs are the tabs in display order, with their tasks.
+	tabs []tab
 	// dismissed is the set of hidden tasks, saved to dismissedPath when that is set.
 	dismissed     dismissals
 	dismissedPath string
+	// hiddenTabs is the IDs of the tabs the user has toggled off, saved to hiddenTabsPath when that is set.
+	hiddenTabs     map[string]bool
+	hiddenTabsPath string
+	// folded is the IDs of the tabs whose foldouts the user has closed; it lasts until the app quits.
+	folded map[string]bool
+	// updated is when a source last delivered its tasks.
+	updated time.Time
 	// noSources is set when no source is configured.
 	noSources bool
 }
 
-// row is a section heading, when heading is set, or a task.
-type row struct {
-	heading string
-	task    task.Task
-}
-
-// section is a heading and its visible tasks, newest first.
-type section struct {
-	heading string
-	fixed   bool
-	tasks   []task.Task
+// tab is a tab's definition with its tasks, as the panel draws it.
+type tab struct {
+	task.Tab
+	// IconSource is the ID of the source whose Icons holds the tab's icon.
+	IconSource string
+	// Hidden is set while the user has the tab toggled off.
+	Hidden bool
+	// Count is the number of tasks in the tab, whether or not it is hidden.
+	Count int
+	// Tasks are the tab's tasks in its sort order; none while the tab is hidden.
+	Tasks []task.Task
+	all   []task.Task
 }
 
 func (s *state) source(id string) *sourceState {
@@ -65,23 +73,62 @@ func (s *state) source(id string) *sourceState {
 	return s.sources[id]
 }
 
-// AddSource records a source's description, which says how its sections are ordered and which icons its tasks use.
+// AddSource records a source's description, which says how its tabs are ordered and which icons its tasks use.
 func (s *state) AddSource(info task.Info) {
 	s.source(info.ID).info = info
 	s.rebuild()
 }
 
-// sectionDefs is the declared sections by name; when sources declare the same name, the lowest source ID wins.
-func (s *state) sectionDefs() map[string]task.Section {
-	defs := map[string]task.Section{}
-	for _, id := range slices.Sorted(maps.Keys(s.sources)) {
-		for _, def := range s.sources[id].info.Sections {
-			if _, ok := defs[def.Name]; !ok {
-				defs[def.Name] = def
+type tabDef struct {
+	tab        task.Tab
+	iconSource string
+}
+
+// tabDefs is the tabs the sources declare, a default tab for a source that declares none, and a bare tab for each undeclared one a task names.
+// When sources define the same tab ID, the lowest source ID wins.
+func (s *state) tabDefs() map[string]tabDef {
+	defs := map[string]tabDef{}
+	ids := slices.Sorted(maps.Keys(s.sources))
+	for _, id := range ids {
+		info := s.sources[id].info
+		for _, def := range info.Tabs {
+			if _, ok := defs[def.ID]; ok {
+				continue
+			}
+			if def.Name == "" {
+				def.Name = def.ID
+			}
+			if def.Icon == "" {
+				def.Icon = info.Icon
+			}
+			defs[def.ID] = tabDef{tab: def, iconSource: id}
+		}
+		if len(info.Tabs) == 0 {
+			if _, ok := defs[id]; !ok {
+				defs[id] = tabDef{tab: task.Tab{ID: id, Name: cmp.Or(info.Name, id), Icon: info.Icon, Counted: true}, iconSource: id}
+			}
+		}
+	}
+	for _, id := range ids {
+		src := s.sources[id]
+		for _, t := range src.tasks {
+			if tabID := s.tabOf(id, t); defs[tabID].tab.ID == "" {
+				defs[tabID] = tabDef{tab: task.Tab{ID: tabID, Name: tabID, Icon: src.info.Icon}, iconSource: id}
 			}
 		}
 	}
 	return defs
+}
+
+// tabOf is the ID of the tab a task from the source is listed in.
+func (s *state) tabOf(source string, t task.Task) string {
+	switch {
+	case t.Tab != "":
+		return t.Tab
+	case len(s.sources[source].info.Tabs) > 0:
+		return s.sources[source].info.Tabs[0].ID
+	}
+	return source
 }
 
 // Snapshot replaces a source's tasks and forgets its dismissals that no longer match one; the error is from saving them.
@@ -90,6 +137,7 @@ func (s *state) Snapshot(name string, tasks []task.Task) error {
 	src.tasks = tasks
 	src.loaded = true
 	src.signedOut = false
+	s.updated = time.Now()
 	pruned := s.dismissed.Prune(name, tasks)
 	s.rebuild()
 	if pruned {
@@ -112,6 +160,69 @@ func (s *state) saveDismissed() error {
 		return nil
 	}
 	return s.dismissed.save(s.dismissedPath)
+}
+
+// ToggleTab adds the tab to the shown tabs or takes it out. With every tab shown it shows only this one, and taking out the only shown tab shows them all. The error is from saving.
+func (s *state) ToggleTab(id string) error {
+	i := slices.IndexFunc(s.tabs, func(t tab) bool { return t.ID == id })
+	switch {
+	case i < 0:
+		return nil
+	case s.shownTabs() == len(s.tabs):
+		return s.SoloTab(id)
+	case s.tabs[i].Hidden:
+		delete(s.hiddenTabs, id)
+	case s.shownTabs() == 1:
+		s.hiddenTabs = nil
+	default:
+		s.hiddenTabs = map[string]bool{id: true}
+		for _, t := range s.tabs {
+			if t.Hidden {
+				s.hiddenTabs[t.ID] = true
+			}
+		}
+	}
+	s.rebuild()
+	return s.saveHiddenTabs()
+}
+
+// SoloTab shows only the tab. The error is from saving.
+func (s *state) SoloTab(id string) error {
+	if !slices.ContainsFunc(s.tabs, func(t tab) bool { return t.ID == id }) {
+		return nil
+	}
+	s.hiddenTabs = map[string]bool{}
+	for _, t := range s.tabs {
+		if t.ID != id {
+			s.hiddenTabs[t.ID] = true
+		}
+	}
+	s.rebuild()
+	return s.saveHiddenTabs()
+}
+
+// ShowAllTabs shows every tab. The error is from saving.
+func (s *state) ShowAllTabs() error {
+	s.hiddenTabs = nil
+	s.rebuild()
+	return s.saveHiddenTabs()
+}
+
+func (s *state) saveHiddenTabs() error {
+	if s.hiddenTabsPath == "" {
+		return nil
+	}
+	return saveHiddenTabs(s.hiddenTabsPath, s.hiddenTabs)
+}
+
+func (s *state) shownTabs() int {
+	n := 0
+	for _, t := range s.tabs {
+		if !t.Hidden {
+			n++
+		}
+	}
+	return n
 }
 
 // SignedOut forgets the source's tasks and notes that it needs the person to sign in.
@@ -147,6 +258,19 @@ func (s *state) SetSort(m sortMode) {
 	s.rebuild()
 }
 
+// noticeHeight is the height of the source's signed-out notice, which depends on its Sign in button and failure line.
+func (s *state) noticeHeight(id string) float32 {
+	src := s.source(id)
+	h := float32(noticeHeight)
+	if src.canSignIn {
+		h = noticeSignInHeight
+	}
+	if src.signInErr != "" {
+		h += noticeErrorHeight
+	}
+	return h
+}
+
 // SignedOutIDs lists the signed-out sources by ID.
 func (s *state) SignedOutIDs() []string {
 	var ids []string
@@ -169,65 +293,86 @@ func (s *state) loadedAny() bool {
 }
 
 func (s *state) rebuild() {
-	s.tasks = nil
-	byName := map[string][]task.Task{}
-	for _, t := range s.visible() {
-		if t.Section == "" {
-			s.tasks = append(s.tasks, t)
-		} else {
-			byName[t.Section] = append(byName[t.Section], t)
-		}
+	defs := s.tabDefs()
+	byTab := map[string][]task.Task{}
+	for at, t := range s.visible() {
+		byTab[at.tab] = append(byTab[at.tab], t)
 	}
-	slices.SortFunc(s.tasks, s.sort.compare)
-
-	defs := s.sectionDefs()
-	s.sections = nil
-	names := slices.SortedFunc(maps.Keys(byName), func(a, b string) int {
-		return cmp.Or(cmp.Compare(defs[a].Order, defs[b].Order), cmp.Compare(a, b))
+	order := slices.SortedFunc(maps.Keys(defs), func(a, b string) int {
+		return cmp.Or(cmp.Compare(defs[a].tab.Order, defs[b].tab.Order), cmp.Compare(defs[a].tab.Name, defs[b].tab.Name), cmp.Compare(a, b))
 	})
-	for _, name := range names {
-		tasks := byName[name]
-		slices.SortFunc(tasks, compareNewest)
-		s.sections = append(s.sections, section{heading: name, fixed: defs[name].Fixed, tasks: tasks})
+	everyHidden := len(order) > 0 && !slices.ContainsFunc(order, func(id string) bool { return !s.hiddenTabs[id] })
+	s.tabs = nil
+	for _, id := range order {
+		def := defs[id]
+		tasks := byTab[id]
+		if def.tab.Sort == task.TabSortNewest {
+			slices.SortFunc(tasks, compareNewest)
+		} else {
+			slices.SortFunc(tasks, s.sort.compare)
+		}
+		t := tab{Tab: def.tab, IconSource: def.iconSource, Hidden: s.hiddenTabs[id] && !everyHidden, Count: len(tasks), all: tasks}
+		if !t.Hidden {
+			t.Tasks = tasks
+		}
+		s.tabs = append(s.tabs, t)
 	}
 }
 
-// visible is the tasks not dismissed; of those sharing a section and key across sources, only the newest created shows.
-func (s *state) visible() []task.Task {
-	type slot struct{ section, key string }
+type slot struct{ tab, key string }
+
+// visible is the tasks not dismissed by tab and key; of those sharing a tab and key across sources, only the newest created shows.
+func (s *state) visible() map[slot]task.Task {
 	shown := map[slot]task.Task{}
-	for _, src := range s.sources {
+	for id, src := range s.sources {
 		for _, t := range src.tasks {
 			if s.dismissed.Has(t) {
 				continue
 			}
-			at := slot{t.Section, t.Key}
+			at := slot{s.tabOf(id, t), t.Key}
 			if cur, ok := shown[at]; !ok || compareNewest(t, cur) < 0 {
 				shown[at] = t
 			}
 		}
 	}
-	return slices.Collect(maps.Values(shown))
+	return shown
 }
 
-// scrollingRows flattens the sections that share the panel's space with the main list into list rows.
-func (s *state) scrollingRows() []row { return s.rowsFor(false) }
+// Tabs are the tabs in display order.
+func (s *state) Tabs() []tab { return s.tabs }
 
-// fixedRows flattens the sections that always show in full into list rows.
-func (s *state) fixedRows() []row { return s.rowsFor(true) }
+// AllCount is the number of tasks in every tab, whichever are hidden.
+func (s *state) AllCount() int {
+	n := 0
+	for _, t := range s.tabs {
+		n += t.Count
+	}
+	return n
+}
 
-func (s *state) rowsFor(fixed bool) []row {
-	var rows []row
-	for _, sec := range s.sections {
-		if sec.fixed != fixed {
-			continue
-		}
-		rows = append(rows, row{heading: sec.heading})
-		for _, t := range sec.tasks {
-			rows = append(rows, row{task: t})
+// listedTabs are the shown tabs that have tasks, in display order.
+func (s *state) listedTabs() []tab {
+	var listed []tab
+	for _, t := range s.tabs {
+		if len(t.Tasks) > 0 {
+			listed = append(listed, t)
 		}
 	}
-	return rows
+	return listed
+}
+
+// Headed reports whether the body heads each tab with a foldout, which it does while more than one shown tab has tasks.
+func (s *state) Headed() bool { return len(s.listedTabs()) > 1 }
+
+// Folded reports whether the user has closed the tab's foldout.
+func (s *state) Folded(id string) bool { return s.folded[id] }
+
+// ToggleFold opens a closed foldout and closes an open one.
+func (s *state) ToggleFold(id string) {
+	if s.folded == nil {
+		s.folded = map[string]bool{}
+	}
+	s.folded[id] = !s.folded[id]
 }
 
 func compareNewest(a, b task.Task) int {
@@ -265,14 +410,14 @@ const (
 	modeNoSources
 )
 
-// Mode says what the main area shows; the sections area depends only on whether there are sections.
+// Mode says what the body shows.
 func (s *state) Mode() mode {
 	switch {
 	case s.noSources:
 		return modeNoSources
 	case !s.loadedAny():
 		return modeLoading
-	case len(s.tasks) == 0:
+	case len(s.listedTabs()) == 0:
 		return modeEmpty
 	default:
 		return modeList
@@ -289,33 +434,39 @@ type readout struct {
 	succeeded int
 }
 
+// Readout counts failed and succeeded tasks across every tab, and the open tasks in counted tabs, whichever tabs are hidden.
 func (s *state) Readout() readout {
 	r := readout{total: s.TrayTitle()}
-	count := func(t task.Task) {
-		switch t.Outcome {
-		case task.OutcomeFailed:
-			r.failed++
-		case task.OutcomeSucceeded:
-			r.succeeded++
-		}
-	}
-	for _, t := range s.tasks {
-		count(t)
-	}
-	for _, sec := range s.sections {
-		for _, t := range sec.tasks {
-			count(t)
+	for _, tb := range s.tabs {
+		for _, t := range tb.all {
+			switch t.Outcome {
+			case task.OutcomeFailed:
+				r.failed++
+			case task.OutcomeSucceeded:
+				r.succeeded++
+			}
 		}
 	}
 	return r
 }
 
-// TrayTitle is the open-task count, or nothing before the first snapshot.
+// TrayTitle is the number of open tasks in counted tabs, or nothing before the first snapshot.
 func (s *state) TrayTitle() string {
 	if !s.loadedAny() {
 		return ""
 	}
-	return strconv.Itoa(len(s.tasks))
+	return strconv.Itoa(s.CountedTotal())
+}
+
+// CountedTotal is the number of tasks in counted tabs, whichever are hidden.
+func (s *state) CountedTotal() int {
+	n := 0
+	for _, t := range s.tabs {
+		if t.Counted {
+			n += t.Count
+		}
+	}
+	return n
 }
 
 const loadingTitle = "Loading…"

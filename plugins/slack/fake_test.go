@@ -33,6 +33,7 @@ type fakeSlack struct {
 	mu       sync.Mutex
 	calls    []recordedCall
 	items    []map[string]any
+	unread   []map[string]any
 	pageSize int
 	channels map[string]map[string]any
 	users    map[string]string
@@ -88,6 +89,8 @@ func (f *fakeSlack) later() *Later {
 		client:       f.client(),
 		cachePath:    f.cachePath,
 		publishEvery: time.Millisecond,
+		unreadDelay:  time.Millisecond,
+		unreadEvery:  time.Hour,
 		pingEvery:    time.Hour,
 		pingTimeout:  time.Second,
 		minBackoff:   5 * time.Millisecond,
@@ -99,6 +102,12 @@ func (f *fakeSlack) setItems(items ...map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.items = items
+}
+
+func (f *fakeSlack) setUnread(items ...map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.unread = items
 }
 
 func (f *fakeSlack) setSilent(silent bool) {
@@ -206,6 +215,14 @@ func (f *fakeSlack) respond(method string, p url.Values) any {
 			next = strconv.Itoa(end)
 		}
 		return map[string]any{"ok": true, "saved_items": f.items[start:end], "response_metadata": map[string]any{"next_cursor": next}}
+	case "activity.feed":
+		items := []map[string]any{}
+		for _, it := range f.unread {
+			if p.Get("unread_only") != "true" || it["is_unread"] == true {
+				items = append(items, it)
+			}
+		}
+		return map[string]any{"ok": true, "items": items, "response_metadata": map[string]any{"next_cursor": ""}}
 	case "conversations.info":
 		ch, ok := f.channels[p.Get("channel")]
 		if !ok {
@@ -254,6 +271,8 @@ func (f *fakeSlack) respond(method string, p url.Values) any {
 			return map[string]any{"ok": false, "error": "user_not_found"}
 		}
 		return map[string]any{"ok": true, "user": f.userJSON(p.Get("user"), name)}
+	case "saved.update":
+		return map[string]any{"ok": true}
 	case "conversations.history":
 		return messagesResponse(f.history, p)
 	case "conversations.replies":
@@ -415,6 +434,20 @@ func item(id, ts string, due, created int64) map[string]any {
 		it["ts"] = ts
 	}
 	return it
+}
+
+// mention is an activity feed entry for an unread mention of you, in the shape the feed sends.
+func mention(channel, ts string) map[string]any {
+	return map[string]any{"is_unread": true, "feed_ts": ts, "key": "at_user-" + channel + "-" + ts, "item": map[string]any{
+		"type": "at_user", "message": map[string]any{"ts": ts, "channel": channel, "is_broadcast": false, "author_user_id": "U1"},
+	}}
+}
+
+// dm is an activity feed entry for a DM with unread messages, in the shape the feed sends.
+func dm(channel, latest string) map[string]any {
+	return map[string]any{"is_unread": true, "feed_ts": latest, "key": "dm-" + channel, "item": map[string]any{
+		"type": "dm", "bundle_info": map[string]any{"payload": map[string]any{"dm_entry": map[string]any{"latest_message": map[string]any{"ts": latest, "channel": channel}}}},
+	}}
 }
 
 func msg(ts, user, text string) map[string]any {

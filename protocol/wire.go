@@ -4,7 +4,7 @@ package protocol
 import "github.com/craigmjohnston/roundup/task"
 
 // Version is the protocol number a hello carries.
-const Version = 1
+const Version = 2
 
 // Hello is the first line a program writes.
 type Hello struct {
@@ -19,7 +19,7 @@ type SourceInfo struct {
 	Name      string          `json:"name"`
 	Icon      string          `json:"icon"`
 	Icons     map[string]Icon `json:"icons"`
-	Sections  []task.Section  `json:"sections"`
+	Tabs      []task.Tab      `json:"tabs"`
 	CanSignIn bool            `json:"canSignIn"`
 }
 
@@ -31,7 +31,7 @@ type Icon struct {
 
 // NewHello describes info to the app.
 func NewHello(info task.Info, canSignIn bool) Hello {
-	src := SourceInfo{ID: info.ID, Name: info.Name, Icon: info.Icon, Sections: info.Sections, CanSignIn: canSignIn}
+	src := SourceInfo{ID: info.ID, Name: info.Name, Icon: info.Icon, Tabs: info.Tabs, CanSignIn: canSignIn}
 	if len(info.Icons) > 0 {
 		src.Icons = map[string]Icon{}
 	}
@@ -43,7 +43,7 @@ func NewHello(info task.Info, canSignIn bool) Hello {
 
 // Info is the task.Info the hello describes; Name defaults to the ID.
 func (i SourceInfo) Info() task.Info {
-	info := task.Info{ID: i.ID, Name: i.Name, Icon: i.Icon, Sections: i.Sections}
+	info := task.Info{ID: i.ID, Name: i.Name, Icon: i.Icon, Tabs: i.Tabs}
 	if info.Name == "" {
 		info.Name = i.ID
 	}

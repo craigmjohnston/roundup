@@ -11,13 +11,13 @@ import (
 )
 
 func TestDiffTasks(t *testing.T) {
-	a := task.Task{Key: "a", Title: "alpha", Detail: "#devs · Jane"}
-	b := task.Task{Key: "b", Title: "beta", Detail: "#devs · Bob"}
+	a := task.Task{Key: "a", Title: "alpha", Detail: "Jane in #devs"}
+	b := task.Task{Key: "b", Title: "beta", Detail: "Bob in #devs"}
 
 	t.Run("reports added, updated and removed tasks", func(t *testing.T) {
 		a2 := a
 		a2.Due = time.Date(2026, 11, 12, 9, 0, 0, 0, time.Local)
-		c := task.Task{Key: "c", Title: "gamma", Detail: "#ops · Al"}
+		c := task.Task{Key: "c", Title: "gamma", Detail: "Al in #ops"}
 
 		got := diffTasks([]task.Task{a, b}, []task.Task{a2, c})
 
@@ -60,9 +60,9 @@ func TestPrintChanges(t *testing.T) {
 
 func TestTaskLine(t *testing.T) {
 	t.Run("shows the due date, detail and title", func(t *testing.T) {
-		tk := task.Task{Title: "do it", Detail: "#devs · Jane", Due: time.Date(2026, 11, 12, 9, 30, 0, 0, time.Local)}
+		tk := task.Task{Title: "do it", Detail: "Jane in #devs", Due: time.Date(2026, 11, 12, 9, 30, 0, 0, time.Local)}
 
-		assertEqual(t, "2026-11-12 09:30 | #devs · Jane | do it", taskLine(tk))
+		assertEqual(t, "2026-11-12 09:30 | Jane in #devs | do it", taskLine(tk))
 	})
 
 	t.Run("cuts a long title", func(t *testing.T) {

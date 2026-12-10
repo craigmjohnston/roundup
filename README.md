@@ -1,6 +1,6 @@
 # Roundup
 
-A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships three: Slack to-dos and saved items, pull requests waiting for your review, and your own open pull requests.
+A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships three: Slack to-dos and unread mentions and DMs, pull requests waiting for your review, and your own open pull requests.
 
 It is built on [MyGo](https://github.com/egoist/mygo).
 
@@ -82,7 +82,7 @@ This installs a launch agent at `~/Library/LaunchAgents/local.roundup.plist` tha
 
 - The Slack session: in the login Keychain, under the service `slk`.
 - The Chrome profile used to sign in to Slack: `~/Library/Application Support/slk/chrome-profile/`
-- Dismissed tasks: `~/Library/Application Support/roundup/`
+- Dismissed tasks, and which tabs are hidden: `~/Library/Application Support/roundup/`
 - Plugins installed from `package` entries: `~/Library/Application Support/roundup/plugins/bin/`
 - Caches (Slack lookups, profile photos): under `~/Library/Caches`
 

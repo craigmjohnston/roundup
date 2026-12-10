@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,22 +21,15 @@ import (
 	"github.com/craigmjohnston/roundup/task"
 )
 
-const (
-	snapshotReviewSection = "Pull requests"
-	snapshotDeploySection = "Deployments"
-)
+const snapshotMineTab = "github-mine"
+
+const snapshotViewer = "Robin Ash"
+
+var snapshotMine = task.Tab{ID: snapshotMineTab, Name: "Your pull requests", Order: 3, Icon: "github", AvatarURL: snapshotPhotoURL(snapshotViewer), Sort: task.TabSortNewest}
 
 const panelWidth, panelHeight = 380, 640
 
-const snapshotDeploysSource = "deploys"
-
-var snapshotDeploysInfo = task.Info{
-	ID:       snapshotDeploysSource,
-	Name:     "Deploys",
-	Icon:     "staging",
-	Icons:    map[string]task.Icon{"staging": {SVG: snapshotBadge("#f5c518")}, "production": {SVG: snapshotBadge("#0fd354")}},
-	Sections: []task.Section{{Name: snapshotDeploySection, Order: 1, Fixed: true}},
-}
+const snapshotDeploysSource = "github-deployments"
 
 func snapshotBadge(fill string) []byte {
 	return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="` + fill + `"/></svg>`)
@@ -47,24 +41,24 @@ func TestSnapshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set ROUNDUP_SNAPSHOT_DIR to write panel snapshots")
 	}
-	scenario := func(name string, build func(now time.Time) []task.Task) snapshotScenario {
-		return snapshotScenario{name: name, tasks: build}
+	scenario := func(name string, build func(now time.Time) []task.Task, setup ...func(a *app)) snapshotScenario {
+		return snapshotScenario{name: name, tasks: build, setup: setup}
 	}
-	split := func(now time.Time) (mainOnly, sectionsOnly []task.Task) {
+	split := func(now time.Time) (mainOnly, mineOnly []task.Task) {
 		for _, tk := range snapshotTasks(now) {
-			if tk.Section == "" {
-				mainOnly = append(mainOnly, tk)
+			if tk.Tab == snapshotMineTab {
+				mineOnly = append(mineOnly, tk)
 			} else {
-				sectionsOnly = append(sectionsOnly, tk)
+				mainOnly = append(mainOnly, tk)
 			}
 		}
-		return mainOnly, sectionsOnly
+		return mainOnly, mineOnly
 	}
 	many := func(now time.Time) []task.Task {
 		mainOnly, _ := split(now)
 		out := append([]task.Task{}, mainOnly...)
 		for i := range 12 {
-			out = append(out, task.Task{Key: fmt.Sprint("p", i), Source: "github-authored", Section: snapshotReviewSection, Title: fmt.Sprint("Pull request number ", i), Created: day(1 + i),
+			out = append(out, task.Task{Key: fmt.Sprint("p", i), Source: "github-authored", Tab: snapshotMineTab, Title: fmt.Sprint("Pull request number ", i), Created: day(1 + i),
 				Lead: &task.Status{Symbol: "ellipsis", Tone: task.ToneNeutral}, Detail: fmt.Sprint("widgets#", i),
 				Readouts: []task.Readout{{Symbol: "checkmark", Tone: task.ToneSuccess, Text: "3/3"}}})
 		}
@@ -72,17 +66,21 @@ func TestSnapshots(t *testing.T) {
 	}
 	scenarios := []snapshotScenario{
 		scenario("list", snapshotTasks),
-		scenario("many-sections", many),
-		scenario("few-main-many-sections", func(now time.Time) []task.Task {
+		scenario("one-hidden", snapshotTasks, func(a *app) { a.st.SoloTab("github-reviews"); a.st.ToggleTab(snapshotMineTab) }),
+		scenario("solo", snapshotTasks, func(a *app) { a.st.SoloTab(snapshotMineTab) }),
+		scenario("folded", snapshotTasks, func(a *app) { a.st.ToggleFold("github-reviews") }),
+		scenario("photo-loading", snapshotTasks, func(a *app) { a.avatars = offlineAvatars(t) }),
+		scenario("many-mine", many),
+		scenario("few-main-many-mine", func(now time.Time) []task.Task {
 			mainOnly, _ := split(now)
 			all := many(now)
 			return append(append([]task.Task{}, mainOnly[:2]...), all[len(mainOnly):]...)
 		}),
-		scenario("many-main-few-sections", func(now time.Time) []task.Task {
-			_, sectionsOnly := split(now)
-			out := append([]task.Task{}, sectionsOnly...)
+		scenario("many-main-few-mine", func(now time.Time) []task.Task {
+			_, mineOnly := split(now)
+			out := append([]task.Task{}, mineOnly...)
 			for i := range 16 {
-				tk := task.Task{Key: fmt.Sprint("m", i), Source: "slack-later", Title: fmt.Sprint("Saved message number ", i), Detail: "#devs · Sam Lee", Due: day(1 + i), Created: day(1)}
+				tk := task.Task{Key: fmt.Sprint("m", i), Source: "slack-later", Title: fmt.Sprint("Saved message number ", i), Detail: "Sam Lee in #devs", Due: day(1 + i), Created: day(1)}
 				if i%3 != 2 {
 					tk.Person, tk.AvatarURL = "Sam Lee", snapshotPhotoURL("Sam Lee")
 				}
@@ -91,31 +89,31 @@ func TestSnapshots(t *testing.T) {
 			return out
 		}),
 		scenario("short", func(now time.Time) []task.Task {
-			m, sections := split(now)
+			m, mine := split(now)
 			out := append([]task.Task{}, m[:2]...)
 			prs, deploys := 0, 0
-			for _, tk := range sections {
+			for _, tk := range mine {
 				switch {
-				case tk.Section == snapshotReviewSection && prs < 4:
+				case tk.Source == "github-authored" && prs < 4:
 					prs++
 					out = append(out, tk)
-				case tk.Section == snapshotDeploySection && deploys < 1:
+				case tk.Source == snapshotDeploysSource && deploys < 1:
 					deploys++
 					out = append(out, tk)
 				}
 			}
 			return out
 		}),
-		scenario("no-sections", func(now time.Time) []task.Task { m, _ := split(now); return m }),
-		scenario("only-sections", func(now time.Time) []task.Task { _, s := split(now); return s }),
+		scenario("no-mine", func(now time.Time) []task.Task { m, _ := split(now); return m }),
+		scenario("only-mine", func(now time.Time) []task.Task { _, s := split(now); return s }),
 		scenario("empty", func(time.Time) []task.Task { return nil }),
 		{name: "signed-out", expired: true, tasks: func(now time.Time) []task.Task { m, _ := split(now); return m[:2] }},
+		{name: "loading", tasks: nil},
 	}
 	for _, dark := range []bool{false, true} {
 		a := &app{configHint: configHint(filepath.Join(os.Getenv("HOME"), ".config/roundup/config.json"))}
 		a.useSources()
 		tt := ui.NewTesterWith(a.view, panelWidth, panelHeight, ui.TesterOptions{Dark: dark})
-		tt.SetSize(panelWidth, int(a.st.layout().total))
 		tt.SetScale(snapshotScale())
 		tt.Frame()
 		writeSnapshot(t, tt, dir, "no-sources", dark)
@@ -125,13 +123,19 @@ func TestSnapshots(t *testing.T) {
 			a.avatars = snapshotAvatars(t)
 			a.useDismissals(filepath.Join(t.TempDir(), "dismissed.json"))
 			tt := ui.NewTesterWith(a.view, panelWidth, panelHeight, ui.TesterOptions{Dark: dark})
-			a.st.Snapshot("fake", sc.tasks(tt.Now()))
+			if sc.tasks != nil {
+				snapshotAll(a, sc.tasks(tt.Now()))
+				a.st.updated = tt.Now().Add(-2 * time.Minute)
+			}
 			if sc.expired {
 				a.st.SignedOut("slack-later")
 			}
-			tt.SetSize(panelWidth, int(a.st.layout().total))
+			for _, setup := range sc.setup {
+				setup(a)
+			}
 			tt.SetScale(snapshotScale())
 			tt.Frame()
+			tt.Advance(time.Second)
 			writeSnapshot(t, tt, dir, sc.name, dark)
 
 			if sc.name != "list" {
@@ -145,7 +149,7 @@ func TestSnapshots(t *testing.T) {
 			}
 			if box, ok := tt.Find("Paginate the table widget"); ok {
 				tt.Move(box.X+box.W/2, box.Y+box.H/2)
-				writeSnapshot(t, tt, dir, "hover-section", dark)
+				writeSnapshot(t, tt, dir, "hover-mine", dark)
 			}
 		}
 	}
@@ -158,21 +162,46 @@ func snapshotSources(t *testing.T) []task.Source {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mentionSVG, err := os.ReadFile("../../plugins/slack/mention.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
 	githubSVG, err := os.ReadFile("../../plugins/github/github.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	github := func(id string, sections ...task.Section) infoSource {
-		return infoSource{task.Info{ID: id, Name: "GitHub", Icon: "github", Icons: map[string]task.Icon{"github": {SVG: githubSVG, Template: true}}, Sections: sections}}
+	github := func(id string, tabs ...task.Tab) infoSource {
+		return infoSource{task.Info{ID: id, Name: "GitHub", Icon: "github", Icons: map[string]task.Icon{"github": {SVG: githubSVG, Template: true}}, Tabs: tabs}}
 	}
-	slack := signInSource{infoSource: infoSource{task.Info{ID: "slack-later", Name: "Slack", Icon: "slack", Icons: map[string]task.Icon{"slack": {SVG: slackSVG}}}}, signIn: func(context.Context) error { return nil }}
-	return []task.Source{slack, github("github-reviews"), github("github-authored", task.Section{Name: snapshotReviewSection}), infoSource{snapshotDeploysInfo}}
+	slackTabs := []task.Tab{
+		{ID: "slack", Name: "Slack to-dos", Counted: true, Sort: task.TabSortDue},
+		{ID: "slack-unread", Name: "Unread mentions and DMs", Icon: "mention", Badge: "slack", Order: 1, Counted: true, Sort: task.TabSortNewest},
+	}
+	slackIcons := map[string]task.Icon{"slack": {SVG: slackSVG}, "mention": {SVG: mentionSVG, Template: true}}
+	slack := signInSource{infoSource: infoSource{task.Info{ID: "slack-later", Name: "Slack", Icon: "slack", Icons: slackIcons, Tabs: slackTabs}}, signIn: func(context.Context) error { return nil }}
+	reviews := task.Tab{ID: "github-reviews", Name: "Review requests", Order: 2, Counted: true, Sort: task.TabSortDue}
+	return []task.Source{slack, github("github-reviews", reviews), github("github-authored", snapshotMine), infoSource{task.Info{
+		ID:    snapshotDeploysSource,
+		Name:  "Deploys",
+		Icon:  "staging",
+		Icons: map[string]task.Icon{"staging": {SVG: snapshotBadge("#f5c518")}, "production": {SVG: snapshotBadge("#0fd354")}, "github": {SVG: githubSVG, Template: true}},
+		Tabs:  []task.Tab{snapshotMine},
+	}}}
+}
+
+// snapshotAll delivers each source its own tasks, and an empty snapshot when it has none.
+func snapshotAll(a *app, tasks []task.Task) {
+	for _, src := range a.sources {
+		id := src.Info().ID
+		a.st.Snapshot(id, slices.DeleteFunc(slices.Clone(tasks), func(tk task.Task) bool { return tk.Source != id }))
+	}
 }
 
 type snapshotScenario struct {
 	name    string
 	tasks   func(now time.Time) []task.Task
 	expired bool
+	setup   []func(a *app)
 }
 
 // infoSource is a source that only describes itself.
@@ -213,7 +242,7 @@ func snapshotPhotoURL(person string) string {
 func snapshotAvatars(t *testing.T) *avatarStore {
 	t.Helper()
 	store := offlineAvatars(t)
-	for _, person := range []string{"Jane Doe", "Sam Lee", "Priya Patel", "Omar Haddad"} {
+	for _, person := range []string{"Jane Doe", "Sam Lee", "Priya Patel", "Omar Haddad", snapshotViewer} {
 		seedAvatar(t, store, snapshotPhotoURL(person), standInPortrait(t, person))
 	}
 	return store
@@ -267,11 +296,11 @@ func snapshotTasks(now time.Time) []task.Task {
 	}
 	comments := func(n int) task.Readout { return checks("bubble.left.fill", task.ToneNeutral, fmt.Sprint(n)) }
 	pr := func(key, title, ref string, lead task.Status, created int, readouts ...task.Readout) task.Task {
-		return task.Task{Key: key, Source: "github-authored", Section: snapshotReviewSection, Title: title, Created: day(created), URL: "https://example.com/" + key,
+		return task.Task{Key: key, Source: "github-authored", Tab: snapshotMineTab, Title: title, Created: day(created), URL: "https://example.com/" + key,
 			Lead: &lead, Detail: ref, Readouts: readouts}
 	}
 	deploy := func(key, title, ref, env string, lead task.Status, outcome task.Outcome, created int, readouts ...task.Readout) task.Task {
-		return task.Task{Key: key, Source: snapshotDeploysSource, Section: snapshotDeploySection, Title: title, Created: day(created), URL: "https://example.com/" + key,
+		return task.Task{Key: key, Source: snapshotDeploysSource, Tab: snapshotMineTab, Title: title, Created: day(created), URL: "https://example.com/" + key,
 			Badge: env, Lead: &lead, Detail: ref, Readouts: readouts, Outcome: outcome}
 	}
 	neutral := task.Status{Symbol: "ellipsis", Tone: task.ToneNeutral}
@@ -285,13 +314,15 @@ func snapshotTasks(now time.Time) []task.Task {
 		return task.Readout{Symbol: "xmark", Tone: task.ToneDanger, Text: text, Alert: true}
 	}
 	return []task.Task{
-		{Key: "s1", Source: "slack-later", Title: "Could we add a search bar for column sorting?", Detail: "#product · Jane Doe", Due: day(10), Created: day(3), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
-		{Key: "s2", Source: "slack-later", Title: "Fix flaky checkout test", Detail: "#devs · Sam Lee", Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
-		{Key: "s3", Source: "slack-later", Title: "", Detail: "#support · Alex Kim", Created: day(5), Person: "Alex Kim"},
-		{Key: "s5", Source: "slack-later", Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
+		{Key: "s1", Source: "slack-later", Completes: true, Title: "Could we add a search bar for column sorting?", Detail: "Jane Doe in #product", Due: day(10), Created: day(3), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
+		{Key: "s2", Source: "slack-later", Completes: true, Title: "Fix flaky checkout test", Detail: "Sam Lee in #devs", Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
+		{Key: "s3", Source: "slack-later", Completes: true, Title: "", Detail: "Alex Kim in #support", Created: day(5), Person: "Alex Kim"},
+		{Key: "s5", Source: "slack-later", Completes: true, Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
 		{Key: "s4", Source: "slack-later", Title: "Reminder to send the quarterly numbers to finance before the end of the week", Detail: "Reminder", Due: day(14), Created: day(6)},
-		{Key: "acme/widgets#7", Source: "github-reviews", Title: "Catch unexpected tokens in the number parser", Detail: "widgets#7 · Priya Patel", Created: day(8), Person: "Priya Patel", AvatarURL: snapshotPhotoURL("Priya Patel")},
-		{Key: "acme/widgets#8", Source: "github-reviews", Title: "Notify on stuck imports", Detail: "widgets#8 · Omar Haddad · reply from priya", Created: day(9), Person: "Omar Haddad", AvatarURL: snapshotPhotoURL("Omar Haddad")},
+		{Key: "u1", Source: "slack-later", Tab: "slack-unread", Title: "Got a minute to look at the pricing page copy?", Detail: "DM with Jane Doe", Created: day(9), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
+		{Key: "u2", Source: "slack-later", Tab: "slack-unread", Title: "@Craig can you check the deploy before standup?", Detail: "Sam Lee in #devs", Created: day(8), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
+		{Key: "acme/widgets#7", Source: "github-reviews", Title: "Catch unexpected tokens in the number parser", Detail: "widgets#7 by priya", Created: day(8), Person: "Priya Patel", AvatarURL: snapshotPhotoURL("Priya Patel")},
+		{Key: "acme/widgets#8", Source: "github-reviews", Title: "Notify on stuck imports", Detail: "widgets#8 by omar, reply from priya", Created: day(9), Person: "Omar Haddad", AvatarURL: snapshotPhotoURL("Omar Haddad")},
 		pr("w12", "Paginate the table widget", "widgets#12", neutral, 20, checks("checkmark", task.ToneSuccess, "12/12")),
 		pr("w11", "Show a dashboard's folder in the masthead", "widgets#11", task.Status{Symbol: "plusminus", Tone: task.ToneAccent}, 19, comments(2), checks("circle.fill", task.ToneWarning, "9/12")),
 		pr("w10", "Allow filtering the live agent list", "widgets#10", task.Status{Symbol: "bubble.left.fill", Tone: task.ToneAccent}, 18, comments(1), checks("checkmark", task.ToneSuccess, "12/12")),
