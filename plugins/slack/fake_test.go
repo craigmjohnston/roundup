@@ -271,6 +271,8 @@ func (f *fakeSlack) respond(method string, p url.Values) any {
 			return map[string]any{"ok": false, "error": "user_not_found"}
 		}
 		return map[string]any{"ok": true, "user": f.userJSON(p.Get("user"), name)}
+	case "saved.update":
+		return map[string]any{"ok": true}
 	case "conversations.history":
 		return messagesResponse(f.history, p)
 	case "conversations.replies":

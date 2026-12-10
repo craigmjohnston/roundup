@@ -3,6 +3,8 @@ package slack
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -77,6 +79,8 @@ func TestLater_LoadsEveryOpenItemAcrossPagesInOrder(t *testing.T) {
 	assertEqual(t, "buy @Bob Lee milk", byKey["Sa1"].Title)
 	assertEqual(t, "Reminder", byKey["Sa1"].Detail)
 	assertEqual(t, "slack://open?team=T1", byKey["Sa1"].URL)
+	assertEqual(t, "true", fmt.Sprint(byKey["C1/100.1"].Completes))
+	assertEqual(t, "false", fmt.Sprint(byKey["Sa1"].Completes))
 	assertEqual(t, untitledMessage, byKey["C9/900.1"].Title)
 	assertEqual(t, "C9", byKey["C9/900.1"].Detail)
 }
@@ -264,6 +268,7 @@ func TestLater_ListsUnreadMentionsAndDMsInTheirOwnTab(t *testing.T) {
 	}
 	assertEqual(t, "", got[0].Tab)
 	assertEqual(t, "slack-unread", got[1].Tab)
+	assertEqual(t, "false", fmt.Sprint(got[1].Completes))
 	assertEqual(t, "got a minute?", got[1].Title)
 	assertEqual(t, "DM with Sam", got[1].Detail)
 	assertEqual(t, "Sam", got[1].Person)
@@ -346,6 +351,30 @@ func TestLater_KeepsTheToDosWhenTheActivityFeedFails(t *testing.T) {
 		t.Fatalf("want %v, got %v", want, keys(got))
 	}
 	assertEqual(t, "", got[0].Tab)
+}
+
+func TestLater_MarksADismissedToDoComplete(t *testing.T) {
+	f := newFakeSlack(t)
+	l := f.later()
+
+	l.Dismiss(unreadTab, "D1/1.2")
+	l.Dismiss("", "Ft0REMINDER")
+	l.Dismiss("", "C1/1.1")
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(f.callsTo("saved.update")) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	calls := f.callsTo("saved.update")
+	if len(calls) != 1 {
+		t.Fatalf("want one saved.update, got %d", len(calls))
+	}
+	got := calls[0].params
+	got.Del("token")
+	want := url.Values{"item_type": {"message"}, "item_id": {"C1"}, "ts": {"1.1"}, "mark": {"completed"}, "todo_state": {"completed"}}
+	if !reflect.DeepEqual(want, got) {
+		t.Errorf("want %v, got %v", want, got)
+	}
 }
 
 func TestLater_ReconnectsAfterTheConnectionDropsAndReloads(t *testing.T) {

@@ -45,7 +45,9 @@ func (v *view) all() []savedItem {
 func (v *view) tasks() []task.Task {
 	tasks := make([]task.Task, 0, len(v.items)+len(v.unread))
 	for _, it := range v.items {
-		tasks = append(tasks, v.task(it))
+		tk := v.task(it)
+		tk.Completes = it.Ts != ""
+		tasks = append(tasks, tk)
 	}
 	sortTasks(tasks)
 	for _, it := range v.unread {

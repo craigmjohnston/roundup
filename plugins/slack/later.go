@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -47,8 +49,9 @@ type Later struct {
 }
 
 var (
-	_ task.Source = (*Later)(nil)
-	_ task.SignIn = (*Later)(nil)
+	_ task.Source    = (*Later)(nil)
+	_ task.SignIn    = (*Later)(nil)
+	_ task.Dismisser = (*Later)(nil)
 )
 
 func NewLater(ws Workspace) *Later {
@@ -79,6 +82,22 @@ func (l *Later) Info() task.Info {
 
 // SignIn signs in through Chrome, after which Run can be started again.
 func (l *Later) SignIn(ctx context.Context) error { return l.authenticate(ctx, l.ws) }
+
+// Dismiss marks a dismissed to-do complete in Slack, and the saved_updated event that follows takes it off the list.
+// A reminder's key has no ts, and it stays in Slack.
+func (l *Later) Dismiss(tab, key string) {
+	channel, ts, ok := strings.Cut(key, "/")
+	if tab != "" && tab != todoTab || !ok {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := l.client.markCompleted(ctx, channel, ts); err != nil {
+			log.Printf("marking %s complete: %v", key, err)
+		}
+	}()
+}
 
 // Run keeps update supplied with the open Later items until ctx ends, then returns nil.
 // It reconnects after a lost connection and returns an error wrapping task.ErrSignedOut when the session is no longer valid.

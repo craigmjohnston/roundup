@@ -109,7 +109,7 @@ MyGo fixes every menu bar icon at 18 points tall with padding either side, and h
 
 ## Slack
 
-The Later source (`slack-later`) uses the same session Slack's web client does. There is no OAuth app: `Authenticate` opens Chrome on the workspace, waits for the `d` session cookie, reads the client token (`xoxc-…`) from the workspace page, and stores both in the login Keychain under the service `slk`. The Chrome profile is kept in `~/Library/Application Support/slk/chrome-profile/` and a 1Password link is made into it so the extension works. Slack answers 403 to workspace page requests with no browser user agent. `client.go` allows only an allowlist of read-only methods.
+The Later source (`slack-later`) uses the same session Slack's web client does. There is no OAuth app: `Authenticate` opens Chrome on the workspace, waits for the `d` session cookie, reads the client token (`xoxc-…`) from the workspace page, and stores both in the login Keychain under the service `slk`. The Chrome profile is kept in `~/Library/Application Support/slk/chrome-profile/` and a 1Password link is made into it so the extension works. Slack answers 403 to workspace page requests with no browser user agent. `client.go` allows only an allowlist of read-only methods, and `saved.update` for marking a to-do complete.
 
 ### What the source does
 
@@ -117,7 +117,8 @@ The Later source (`slack-later`) uses the same session Slack's web client does. 
 2. Loads every item from `saved.list` (50 per page, cursor paged) whose state is not `completed`. That includes to-dos and saved items.
 3. Applies `saved_added`, `saved_updated` and `saved_deleted` events to the set as they arrive.
 4. Loads unread mentions and DMs into the `slack-unread` tab from `activity.feed` (`unread_only=true`, the `at_user`, `at_user_group`, `at_channel`, `at_everyone` and `dm` types, up to 4 pages of 50). A mention is its message; a DM is its latest message, so each DM is one row. It loads them again a second after a `*_marked`, `badge_counts_updated` or `activity` event, or a message in a DM or with a mention, and every 30 seconds. A failed load keeps the last list; the to-dos still show. The feed is the one behind Slack's Activity view, so a bot's DM that Slack leaves out of Activity is left out here too.
-5. Resolves display text in steps, publishing after each: channels (`users.conversations`), message text (`messages.list`), then user names (`users.info`). A title shows "Loading…" until its text is known. Lookups that do not change are cached in `~/Library/Caches/roundup/slack-<workspace>.json`.
+5. Sets `completes` on message to-dos, and marks one complete with `saved.update` when you dismiss its row, and the `saved_updated` event that follows takes it off the list. A reminder, or a row in the unread tab, is only dismissed in the app.
+6. Resolves display text in steps, publishing after each: channels (`users.conversations`), message text (`messages.list`), then user names (`users.info`). A title shows "Loading…" until its text is known. Lookups that do not change are cached in `~/Library/Caches/roundup/slack-<workspace>.json`.
 
 A task links to `slack://channel?team=<team>&id=<channel>&message=<ts>`, which opens the message in the desktop app. An item with no message, such as a reminder, links to `slack://open?team=<team>`. Slack's deep-link docs list only `open`, `channel`, `user`, `file`, `share-file` and `app`, and say unknown paths fall back to `slack://open`; no link opens the To-dos or Saved view.
 
@@ -131,6 +132,7 @@ Private methods, as the web client calls them:
 - `messages.list`: form field `message_ids`, a JSON array of `{"channel": "C…", "timestamps": ["…"]}`. It returns `messages` keyed by channel, in the shape of `conversations.history`, with thread replies included. At most 20 channels per call: 22 gave `too_many_channels`. The source falls back to `conversations.history` and then `conversations.replies` for a message the bulk call leaves out.
 - `users.conversations` with `types=public_channel,private_channel,mpim,im` and `limit=1000` returns every conversation the user is in.
 - `users.info` with `users=<comma-separated ids>` takes many at once, and may return fewer than asked; the source asks for the rest one at a time. `users.list` fails with `fatal_error` on this kind of session.
+- `saved.update` with `item_type=message`, `item_id=<channel>`, `ts`, `mark=completed` and `todo_state=completed` ticks a to-do off, as the checkbox in Slack's To-dos list does.
 - `/remind` creates a Later item with no message behind it; its id is not a channel id.
 
 Events on the websocket, each seen within about a second of the action:
