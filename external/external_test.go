@@ -63,6 +63,7 @@ func runFakePlugin() {
 		"icons":     map[string]any{"mark": map[string]any{"svg": "<svg/>", "template": true}},
 		"tabs":      fakeTabs(),
 		"canSignIn": signIn,
+		"settings":  fakeSettings(),
 	}})
 
 	switch {
@@ -92,6 +93,10 @@ func runFakePlugin() {
 			emit(fakeTasks(fmt.Sprint("refreshed ", polls)))
 		case "dismiss":
 			emit(fakeTasks("dismissed " + m.Tab + " " + m.Key))
+		case "settings":
+			var m struct{ Values map[string]string }
+			_ = json.Unmarshal(in.Bytes(), &m)
+			emit(fakeTasks("settings " + m.Values["token"]))
 		case "sign_in":
 			if os.Getenv("FAKE_SIGN_IN_FAILS") != "" {
 				emit(map[string]any{"type": "sign_in_failed", "error": "wrong password"})
@@ -101,6 +106,13 @@ func runFakePlugin() {
 			emit(fakeTasks("signed in"))
 		}
 	}
+}
+
+func fakeSettings() []task.Setting {
+	if os.Getenv("FAKE_SETTINGS") == "" {
+		return nil
+	}
+	return []task.Setting{{ID: "token", Name: "API token", Secret: true, Help: "Paste it here."}}
 }
 
 func fakeTabs() []task.Tab {
@@ -254,6 +266,62 @@ func TestADismissalReachesThePlugin(t *testing.T) {
 
 	src.(task.Dismisser).Dismiss("extras", "1")
 	if want, title := "dismissed extras 1", got.nextTitle(t); want != title {
+		t.Errorf("want %q, got %q", want, title)
+	}
+}
+
+func TestSettingsReachThePlugin(t *testing.T) {
+	t.Run("the hello declares them and Configure sends the values", func(t *testing.T) {
+		src, _ := fake(t, map[string]string{"FAKE_SETTINGS": "1"})
+		if want, got := []task.Setting{{ID: "token", Name: "API token", Secret: true, Help: "Paste it here."}}, src.Info().Settings; !reflect.DeepEqual(want, got) {
+			t.Errorf("want %+v, got %+v", want, got)
+		}
+		got, _ := run(t, src)
+		got.next(t)
+
+		src.(task.Configurer).Configure(map[string]string{"token": "abc"})
+		if want, title := "settings abc", got.nextTitle(t); want != title {
+			t.Errorf("want %q, got %q", want, title)
+		}
+	})
+
+	t.Run("a restarted plugin is given the last values again", func(t *testing.T) {
+		src, _ := fake(t, map[string]string{"FAKE_SETTINGS": "1", "FAKE_EXIT_FIRST_RUN": "1", "FAKE_RUNS_FILE": t.TempDir() + "/runs"})
+		src.(task.Configurer).Configure(map[string]string{"token": "abc"})
+		got, _ := run(t, src)
+		for title := got.nextTitle(t); title != "settings abc"; title = got.nextTitle(t) {
+		}
+	})
+
+	t.Run("configuring clears a signed-out source so it runs again", func(t *testing.T) {
+		src, _ := fake(t, map[string]string{"FAKE_SETTINGS": "1", "FAKE_SIGNED_OUT": "1"})
+		_, done := run(t, src)
+		if err := <-done; !errors.Is(err, task.ErrSignedOut) {
+			t.Fatalf("want ErrSignedOut, got %v", err)
+		}
+		src.(task.Configurer).Configure(map[string]string{"token": "abc"})
+		got, _ := run(t, src)
+		if want, title := "settings abc", got.nextTitle(t); want != title {
+			t.Errorf("want %q, got %q", want, title)
+		}
+	})
+}
+
+func TestAnOldRunEndingKeepsTheNewRunsUpdate(t *testing.T) {
+	src, _ := fake(t, nil)
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	old := make(updates, 16)
+	done1 := make(chan error, 1)
+	go func() { done1 <- src.Run(ctx1, func(tasks []task.Task) { old <- tasks }) }()
+	old.next(t)
+
+	got, _ := run(t, src)
+	got.next(t)
+	cancel1()
+	<-done1
+
+	src.(task.Refresher).Refresh()
+	if want, title := "refreshed 1", got.nextTitle(t); want != title {
 		t.Errorf("want %q, got %q", want, title)
 	}
 }

@@ -83,6 +83,16 @@ func (s *Session) Send(typ string) {
 	}
 }
 
+// SendSettings writes a settings request with the given values, as the app does.
+func (s *Session) SendSettings(values map[string]string) {
+	s.t.Helper()
+	data, err := json.Marshal(map[string]any{"type": "settings", "values": values})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.WriteRaw(string(data) + "\n")
+}
+
 // WriteRaw writes text to the program's input as it is.
 func (s *Session) WriteRaw(text string) {
 	s.t.Helper()

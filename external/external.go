@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -48,16 +49,18 @@ type Source struct {
 	update    func([]task.Task)
 	runDone   chan error
 	signIn    chan error
+	settings  map[string]string
 }
 
 // signInSource is a Source whose program offers to sign in.
 type signInSource struct{ *Source }
 
 var (
-	_ task.Source    = (*Source)(nil)
-	_ task.Refresher = (*Source)(nil)
-	_ task.Dismisser = (*Source)(nil)
-	_ task.SignIn    = signInSource{}
+	_ task.Source     = (*Source)(nil)
+	_ task.Refresher  = (*Source)(nil)
+	_ task.Dismisser  = (*Source)(nil)
+	_ task.Configurer = (*Source)(nil)
+	_ task.SignIn     = signInSource{}
 )
 
 // Open starts the program and waits for its hello, so that Info is known before Run.
@@ -118,7 +121,9 @@ func (s *Source) Run(ctx context.Context, update func([]task.Task)) error {
 
 	defer func() {
 		s.mu.Lock()
-		s.update, s.runDone = nil, nil
+		if s.runDone == done {
+			s.update, s.runDone = nil, nil
+		}
 		s.mu.Unlock()
 	}()
 	select {
@@ -145,6 +150,24 @@ func (s *Source) Dismiss(tab, key string) {
 	if err := s.send(msg); err != nil {
 		s.logf("%s: dismiss: %v", s.name(), err)
 	}
+}
+
+// Configure sends the program the person's settings now and after each restart, clearing any signed-out state.
+func (s *Source) Configure(values map[string]string) {
+	s.mu.Lock()
+	s.settings = maps.Clone(values)
+	s.signedOut = false
+	s.mu.Unlock()
+	if err := s.sendSettings(values); err != nil {
+		s.logf("%s: settings: %v", s.name(), err)
+	}
+}
+
+func (s *Source) sendSettings(values map[string]string) error {
+	if values == nil {
+		values = map[string]string{}
+	}
+	return s.send(map[string]any{"type": "settings", "values": values})
 }
 
 // SignIn asks the program to sign in and waits for its answer.
@@ -315,6 +338,14 @@ func (s *Source) supervise(ctx context.Context, p *proc) {
 			}
 			p = next
 			s.attach(p)
+			s.mu.Lock()
+			settings := s.settings
+			s.mu.Unlock()
+			if len(s.info.Settings) > 0 {
+				if err := s.sendSettings(settings); err != nil {
+					s.logf("%s: settings: %v", s.name(), err)
+				}
+			}
 			break
 		}
 	}
