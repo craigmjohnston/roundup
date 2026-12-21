@@ -406,3 +406,97 @@ func TestABadgeReplacesTheSourceMarkOnALead(t *testing.T) {
 		})
 	}
 }
+
+func TestATagLeadsTheSecondLine(t *testing.T) {
+	const longProject = "Customer onboarding and migrations"
+	short := leadRow("a", "Alpha", neutralLead("ellipsis"), "sc-41207")
+	short.Tag = &task.Tag{Text: "WID", Color: "#ceefaa"}
+	long := leadRow("b", "Bravo", neutralLead("ellipsis"), "sc-41208")
+	long.Tag = &task.Tag{Text: longProject, Color: "#414042"}
+	badColor := leadRow("c", "Charlie", neutralLead("ellipsis"), "sc-41209")
+	badColor.Tag = &task.Tag{Text: "ZZZ", Color: "not a colour"}
+	plain := leadRow("d", "Delta", neutralLead("ellipsis"), "sc-41210")
+
+	p := newPanel(t, short, long, badColor, plain)
+	p.tt.Frame()
+
+	t.Run("the tag sits before the detail on the same line, with room between", func(t *testing.T) {
+		tag, detail := p.box("WID"), p.box("sc-41207")
+		if d := tag.Y + tag.H/2 - (detail.Y + detail.H/2); d < -2 || d > 2 {
+			t.Errorf("tag centre is %v from the detail's", d)
+		}
+		if gap := detail.X - (tag.X + tag.W); gap < tagMarginEnd {
+			t.Errorf("gap between tag and detail: want at least %v, got %v", tagMarginEnd, gap)
+		}
+		if tag.Y <= p.box("Alpha").Y {
+			t.Errorf("tag at y=%v is not below the title at y=%v", tag.Y, p.box("Alpha").Y)
+		}
+	})
+
+	t.Run("a long tag is cut short at its cap and the detail still shows", func(t *testing.T) {
+		if w := p.box(longProject).W; w > tagMaxWidth {
+			t.Errorf("tag text is %v wide, want at most %v", w, tagMaxWidth)
+		}
+		p.assertShows("sc-41208", true)
+		if tag, detail := p.box(longProject), p.box("sc-41208"); detail.X < tag.X+tag.W {
+			t.Errorf("detail at x=%v overlaps the tag ending at x=%v", detail.X, tag.X+tag.W)
+		}
+	})
+
+	t.Run("the dot is in the adjusted colour, and a colour that does not parse draws no dot but still shows the text", func(t *testing.T) {
+		img := p.tt.Image()
+		dotAt := func(text string) color.NRGBA {
+			box := p.box(text)
+			return color.NRGBAModel.Convert(img.At(int(box.X-tagGap-tagDotSize/2), int(box.Y+box.H/2))).(color.NRGBA)
+		}
+		want, _ := tagDotColor("#ceefaa", false)
+		if got := dotAt("WID"); got != (color.NRGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
+			t.Errorf("dot: want %v, got %v", want, got)
+		}
+		p.assertShows("ZZZ", true)
+		if got := dotAt("ZZZ"); got != (color.NRGBA{R: 0xf7, G: 0xf7, B: 0xf9, A: 255}) {
+			t.Errorf("the pixel before the tag is %v, want the panel background", got)
+		}
+	})
+
+	t.Run("the dot is in the dark theme's colour under the dark theme", func(t *testing.T) {
+		tt := ui.NewTesterWith(p.a.view, panelWidth, panelHeight, ui.TesterOptions{Dark: true})
+		tt.Frame()
+		box, ok := tt.Find("WID")
+		if !ok {
+			t.Fatalf("WID not found; texts: %q", tt.Texts())
+		}
+		want, _ := tagDotColor("#ceefaa", true)
+		got := color.NRGBAModel.Convert(tt.Image().At(int(box.X-tagGap-tagDotSize/2), int(box.Y+box.H/2))).(color.NRGBA)
+		if got != (color.NRGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
+			t.Errorf("dot: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a long tag gives way so an alert readout keeps its width", func(t *testing.T) {
+		const alertText = "Run the full suite (tooling/run-the-full-suite-on-everything)"
+		alertWidth := func(tg *task.Tag) float32 {
+			tk := fixedLeadRow("e", "Echo", neutralLead("xmark"), "site#3", fixedClock("0:48"), failure(alertText))
+			tk.Tag = tg
+			q := newPanel(t, tk)
+			q.tt.Frame()
+			return q.box(alertText).W
+		}
+		untagged, tagged := alertWidth(nil), alertWidth(&task.Tag{Text: longProject, Color: "#414042"})
+		if room := float32(tagMinWidth + tagMarginEnd); tagged < untagged-room-1 {
+			t.Errorf("tagged alert readout is %v wide, want at least %v (untagged %v less the tag's minimum %v)", tagged, untagged-room-1, untagged, room)
+		}
+	})
+
+	t.Run("a tag does not change the row height", func(t *testing.T) {
+		if want, got := p.box("Delta").Y-p.box("Charlie").Y, p.box("Charlie").Y-p.box("Bravo").Y; want != got {
+			t.Errorf("row pitch: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a row with no tag keeps its detail at the left", func(t *testing.T) {
+		if want, got := p.box("Delta").X, p.box("sc-41210").X; want != got {
+			t.Errorf("detail x: want %v, got %v", want, got)
+		}
+	})
+}
