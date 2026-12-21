@@ -181,6 +181,110 @@ func TestStateTabs(t *testing.T) {
 			t.Errorf("want the task from x shown, got %v", got)
 		}
 	})
+
+	t.Run("moving a tab changes the order of the tabs and of the sections", func(t *testing.T) {
+		s := threeTabs(t)
+
+		if err := s.MoveTab("c", 0); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := tabIDs(s), []string{"c", "a", "b"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		assertRows(t, s, "## c", "c1", "## a", "a1", "## b", "b1")
+
+		s.MoveTab("c", 2)
+		if got, want := tabIDs(s), []string{"a", "b", "c"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a move to the same place, off the strip or of an unknown tab changes nothing", func(t *testing.T) {
+		s := threeTabs(t)
+		s.MoveTab("b", 1)
+		s.MoveTab("b", -1)
+		s.MoveTab("b", 3)
+		s.MoveTab("nope", 0)
+		if got, want := tabIDs(s), []string{"a", "b", "c"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		if s.tabOrder != nil {
+			t.Errorf("want no saved order, got %v", s.tabOrder)
+		}
+	})
+
+	t.Run("the order persists across a reload beside the hidden tabs", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "hidden-tabs.json")
+		first := threeTabs(t)
+		first.hiddenTabsPath = path
+		if err := first.MoveTab("c", 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := first.SoloTab("b"); err != nil {
+			t.Fatal(err)
+		}
+
+		second := &state{hiddenTabsPath: path, hiddenTabs: loadHiddenTabs(path), tabOrder: loadTabOrder(path)}
+		second.AddSource(task.Info{ID: "x", Tabs: []task.Tab{{ID: "a", Order: 1}, {ID: "b", Order: 2}, {ID: "c", Order: 3}}})
+
+		if got, want := tabIDs(second), []string{"c", "a", "b"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		assertHidden(t, second, "c", "a")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"version":1,"hidden":["a","c"],"order":["c","a","b"]}`; string(data) != want {
+			t.Errorf("file: want %s, got %s", want, data)
+		}
+	})
+
+	t.Run("a tab the saved order lacks goes last", func(t *testing.T) {
+		s := threeTabs(t)
+		s.MoveTab("c", 0)
+
+		s.AddSource(task.Info{ID: "y", Tabs: []task.Tab{{ID: "d", Order: -5}}})
+
+		if got, want := tabIDs(s), []string{"c", "a", "b", "d"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a tab that vanishes keeps its place for when it returns", func(t *testing.T) {
+		s := threeTabs(t)
+		s.MoveTab("c", 0)
+		s.MoveTab("b", 1)
+		s.AddSource(task.Info{ID: "x", Tabs: []task.Tab{{ID: "a", Order: 1}, {ID: "c", Order: 3}}})
+		s.Snapshot("x", []task.Task{tabTask("x", "a1", "a", 1), tabTask("x", "c1", "c", 3)})
+		if got, want := tabIDs(s), []string{"c", "a"}; !slices.Equal(want, got) {
+			t.Fatalf("tabs: want %v, got %v", want, got)
+		}
+
+		s.MoveTab("c", 1)
+		s.Snapshot("x", []task.Task{tabTask("x", "a1", "a", 1), tabTask("x", "b1", "b", 2), tabTask("x", "c1", "c", 3)})
+		s.AddSource(task.Info{ID: "x", Tabs: []task.Tab{{ID: "a", Order: 1}, {ID: "b", Order: 2}, {ID: "c", Order: 3}}})
+
+		if got, want := tabIDs(s), []string{"b", "a", "c"}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a file with no order still loads and its hidden tabs apply", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "hidden-tabs.json")
+		if err := os.WriteFile(path, []byte(`{"version":1,"hidden":["a"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadTabOrder(path); len(got) != 0 {
+			t.Errorf("order: got %v", got)
+		}
+		if got := loadHiddenTabs(path); !got["a"] {
+			t.Errorf("hidden: got %v", got)
+		}
+		if got := loadTabOrder(filepath.Join(t.TempDir(), "missing.json")); len(got) != 0 {
+			t.Errorf("missing: got %v", got)
+		}
+	})
 }
 
 func TestStateTabSort(t *testing.T) {
@@ -367,12 +471,15 @@ func TestStateHiddenTabs(t *testing.T) {
 		if err := s.ToggleTab("a"); err == nil {
 			t.Error("want error")
 		}
+		if err := s.MoveTab("a", 1); err == nil {
+			t.Error("move: want error")
+		}
 	})
 }
 
 func TestAppLoadsHiddenTabsOnceItsSourcesAreAdded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hidden-tabs.json")
-	if err := saveHiddenTabs(path, map[string]bool{tabExtra: true}); err != nil {
+	if err := saveHiddenTabs(path, map[string]bool{tabExtra: true}, []string{tabFixed, tabMain}); err != nil {
 		t.Fatal(err)
 	}
 	a := &app{}
@@ -380,6 +487,9 @@ func TestAppLoadsHiddenTabsOnceItsSourcesAreAdded(t *testing.T) {
 	a.useHiddenTabs(path)
 
 	assertHidden(t, &a.st, tabExtra)
+	if got, want := tabIDs(&a.st), []string{tabFixed, tabMain, tabExtra, tabFirst}; !slices.Equal(want, got) {
+		t.Errorf("tabs: want %v, got %v", want, got)
+	}
 }
 
 func stripPanel(t *testing.T) *panel {
@@ -535,6 +645,270 @@ func TestTheTabStrip(t *testing.T) {
 			t.Errorf("shown: want %q, got %q", want, got)
 		}
 	})
+
+	t.Run("dragging a tile along the strip moves its tab, and the sections follow", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+
+		p.dragTile(tabFixed, -2*step)
+
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabFixed, tabExtra, tabFirst}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		p.assertY(tabFixed, tabExtra, true)
+		p.assertTilesOn()
+		if p.tile(tabFixed).Bounds.X >= p.tile(tabExtra).Bounds.X {
+			t.Error("the dragged tile did not come to rest in its slot")
+		}
+	})
+
+	t.Run("a tile dragged past the ends stops at them, and All stays first", func(t *testing.T) {
+		p := stripPanel(t)
+
+		p.dragTile(tabMain, 10*p.tile(tabExtra).Bounds.W)
+
+		if got, want := tabIDs(&p.a.st), []string{tabExtra, tabFirst, tabFixed, tabMain}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		p.dragTile(tabMain, -10*p.tile(tabExtra).Bounds.W)
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFirst, tabFixed}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		if p.tile("All").Bounds.X >= p.tile(tabMain).Bounds.X {
+			t.Error("All is not first")
+		}
+	})
+
+	t.Run("the other tiles slide aside while a tile is held", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+		before := p.tile(tabExtra).Bounds.X
+		b := p.tile(tabFixed).Bounds
+
+		p.tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		for _, dx := range []float32{-20, -step, -2 * step} {
+			p.tt.Move(b.X+b.W/2+dx, b.Y+b.H/2)
+			p.tt.Frame()
+		}
+		p.tt.Advance(time.Second)
+
+		if got := p.tile(tabExtra).Bounds.X; got <= before+step/2 {
+			t.Errorf("Extras: want it moved a slot right of %v, got %v", before, got)
+		}
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFirst, tabFixed}; !slices.Equal(want, got) {
+			t.Errorf("the order changed before the tile was let go: %v", got)
+		}
+		p.tt.Release(b.X+b.W/2-2*step, b.Y+b.H/2)
+		p.tt.Advance(time.Second)
+		if got := p.tile(tabExtra).Bounds.X; got != before+step {
+			t.Errorf("Extras after the drop: want %v, got %v", before+step, got)
+		}
+	})
+
+	t.Run("the tiles slide aside to the left while a tile is held to the right", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+		mainX, extraX, firstX := p.tile(tabMain).Bounds.X, p.tile(tabExtra).Bounds.X, p.tile(tabFirst).Bounds.X
+		b := p.tile(tabMain).Bounds
+
+		p.tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		for _, dx := range []float32{20, step, 2 * step} {
+			p.tt.Move(b.X+b.W/2+dx, b.Y+b.H/2)
+			p.tt.Frame()
+		}
+		p.tt.Advance(time.Second)
+
+		if got, want := p.tile(tabExtra).Bounds.X, extraX-step; got != want {
+			t.Errorf("Extras: want %v, got %v", want, got)
+		}
+		if got, want := p.tile(tabFirst).Bounds.X, firstX-step; got != want {
+			t.Errorf("First: want %v, got %v", want, got)
+		}
+		if got := p.tile(tabMain).Bounds.X; got <= mainX+step {
+			t.Errorf("Main: want it carried right of %v, got %v", mainX+step, got)
+		}
+		p.tt.Release(b.X+b.W/2+2*step, b.Y+b.H/2)
+		p.tt.Advance(time.Second)
+	})
+
+	t.Run("a tile whose tab goes away while it is held rests in its slot when the tab returns", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+		b := p.tile(tabFixed).Bounds
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		p.tt.Press(x, y)
+		for i := 1; i <= 8; i++ {
+			p.tt.Move(x-1.5*step*float32(i)/8, y)
+			p.tt.Frame()
+		}
+		p.a.st.AddSource(markInfo("test", testInfo.Tabs[0], testInfo.Tabs[1], testInfo.Tabs[2]))
+		p.a.st.Snapshot("test", []task.Task{item("a", "Alpha", 1), inTab(item("e", "Extra row", 2), tabExtra)})
+		p.a.refresh()
+		p.tt.Frame()
+		p.tt.Release(x-1.5*step, y)
+		p.tt.Advance(time.Second)
+
+		p.a.st.AddSource(testInfo)
+		p.a.st.Snapshot("test", []task.Task{item("a", "Alpha", 1), inTab(item("e", "Extra row", 2), tabExtra), inTab(item("f", "Fixed row", 3), tabFixed)})
+		p.a.refresh()
+		p.tt.Frame()
+		p.tt.Advance(time.Second)
+
+		if got, want := p.tile(tabFixed).Bounds.X, p.tile(tabFirst).Bounds.X+step; got != want {
+			t.Errorf("Fixed: want it in its slot at %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a tile grabbed while it glides to rest can be dragged on", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.dropFixedOffSlot()
+		b := p.tile(tabFixed).Bounds
+		x, y := b.X+b.W/2, b.Y+b.H/2
+
+		p.tt.Press(x, y)
+		for i := 1; i <= 8; i++ {
+			p.tt.Move(x+step*float32(i)/8, y)
+			p.tt.Frame()
+		}
+		p.tt.Release(x+step, y)
+		p.tt.Advance(time.Second)
+
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFixed, tabFirst}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a tile held until it would have come to rest can be dragged on", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.dropFixedOffSlot()
+		b := p.tile(tabFixed).Bounds
+		x, y := b.X+b.W/2, b.Y+b.H/2
+
+		p.tt.Press(x, y)
+		p.tt.Move(x+10, y)
+		p.tt.Frame()
+		for range 40 {
+			p.tt.Advance(16 * time.Millisecond)
+		}
+		p.tt.Move(x+step+10, y)
+		p.tt.Frame()
+		p.tt.Release(x+step+10, y)
+		p.tt.Advance(time.Second)
+
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFixed, tabFirst}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a click on a tile that glides to rest still shows only its tab", func(t *testing.T) {
+		p := stripPanel(t)
+		p.dropFixedOffSlot()
+		b := p.tile(tabFixed).Bounds
+
+		p.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		p.tt.Advance(time.Second)
+
+		p.assertTilesOn(tabFixed)
+	})
+
+	t.Run("a tile let go off its slot glides in from where it was let go", func(t *testing.T) {
+		p := stripPanel(t)
+		step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+		b := p.tile(tabFixed).Bounds
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		releasedAt := b.X - 2*step + 20
+
+		p.tt.Press(x, y)
+		for i := 1; i <= 8; i++ {
+			p.tt.Move(x+(20-2*step)*float32(i)/8, y)
+			p.tt.Frame()
+		}
+		p.tt.Release(x+20-2*step, y)
+		p.tt.Advance(16 * time.Millisecond)
+
+		if got := p.tile(tabFixed).Bounds.X; got < releasedAt-5 || got > releasedAt+5 {
+			t.Errorf("just after the drop: want near %v, got %v", releasedAt, got)
+		}
+		p.tt.Advance(time.Second)
+		if got, want := p.tile(tabFixed).Bounds.X, p.tile(tabExtra).Bounds.X-step; got != want {
+			t.Errorf("at rest: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a press that moves less than a click's slop still clicks", func(t *testing.T) {
+		p := stripPanel(t)
+		b := p.tile(tabExtra).Bounds
+
+		p.tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		p.tt.Move(b.X+b.W/2+2, b.Y+b.H/2)
+		p.tt.Release(b.X+b.W/2+2, b.Y+b.H/2)
+		p.tt.Advance(time.Second)
+
+		p.assertTilesOn(tabExtra)
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFirst, tabFixed}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("a drag does not click, and a Shift-click still toggles", func(t *testing.T) {
+		p := stripPanel(t)
+		p.clickTile(tabMain, 0)
+
+		p.dragTile(tabExtra, -p.tile(tabExtra).Bounds.W)
+
+		p.assertTilesOn(tabMain)
+		if got, want := tabIDs(&p.a.st), []string{tabExtra, tabMain, tabFirst, tabFixed}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		p.clickTile(tabFirst, ui.Shift)
+		p.assertTilesOn(tabMain, tabFirst)
+	})
+
+	t.Run("a press the system cancels leaves the order alone", func(t *testing.T) {
+		p := stripPanel(t)
+		b := p.tile(tabFixed).Bounds
+
+		p.tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		p.tt.Move(b.X+b.W/2-100, b.Y+b.H/2)
+		p.tt.Frame()
+		p.tt.CancelPress()
+		p.tt.Advance(time.Second)
+
+		if got, want := tabIDs(&p.a.st), []string{tabMain, tabExtra, tabFirst, tabFixed}; !slices.Equal(want, got) {
+			t.Errorf("tabs: want %v, got %v", want, got)
+		}
+		if got := p.tile(tabExtra).Bounds.X; got != p.tile(tabMain).Bounds.X+p.tile(tabExtra).Bounds.W+tileGap {
+			t.Errorf("the tiles did not settle back: Extras at %v", got)
+		}
+	})
+}
+
+func (p *panel) dropFixedOffSlot() float32 {
+	p.t.Helper()
+	step := p.tile(tabExtra).Bounds.X - p.tile(tabMain).Bounds.X
+	b := p.tile(tabFixed).Bounds
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	p.tt.Press(x, y)
+	for i := 1; i <= 8; i++ {
+		p.tt.Move(x+(20-2*step)*float32(i)/8, y)
+		p.tt.Frame()
+	}
+	p.tt.Release(x+20-2*step, y)
+	p.tt.Advance(50 * time.Millisecond)
+	return step
+}
+
+func (p *panel) dragTile(name string, dx float32) {
+	p.t.Helper()
+	b := p.tile(name).Bounds
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	p.tt.Press(x, y)
+	for i := 1; i <= 8; i++ {
+		p.tt.Move(x+dx*float32(i)/8, y)
+		p.tt.Frame()
+	}
+	p.tt.Release(x+dx, y)
+	p.tt.Advance(time.Second)
 }
 
 func (p *panel) assertAllOn(want bool) {
