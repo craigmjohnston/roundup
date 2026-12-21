@@ -302,13 +302,19 @@ func (s *state) rebuild() {
 		return cmp.Or(cmp.Compare(defs[a].tab.Order, defs[b].tab.Order), cmp.Compare(defs[a].tab.Name, defs[b].tab.Name), cmp.Compare(a, b))
 	})
 	everyHidden := len(order) > 0 && !slices.ContainsFunc(order, func(id string) bool { return !s.hiddenTabs[id] })
+	rank := s.sourceRank()
 	s.tabs = nil
 	for _, id := range order {
 		def := defs[id]
 		tasks := byTab[id]
-		if def.tab.Sort == task.TabSortNewest {
+		switch def.tab.Sort {
+		case task.TabSortNewest:
 			slices.SortFunc(tasks, compareNewest)
-		} else {
+		case task.TabSortSource:
+			slices.SortFunc(tasks, func(a, b task.Task) int {
+				return cmp.Compare(rank[sourceKey{a.Source, a.Key}], rank[sourceKey{b.Source, b.Key}])
+			})
+		default:
 			slices.SortFunc(tasks, s.sort.compare)
 		}
 		t := tab{Tab: def.tab, IconSource: def.iconSource, Hidden: s.hiddenTabs[id] && !everyHidden, Count: len(tasks), all: tasks}
@@ -320,6 +326,22 @@ func (s *state) rebuild() {
 }
 
 type slot struct{ tab, key string }
+
+type sourceKey struct{ source, key string }
+
+// sourceRank numbers every task by its source's ID, then by the position its source sent it in.
+func (s *state) sourceRank() map[sourceKey]int {
+	rank := map[sourceKey]int{}
+	for _, id := range slices.Sorted(maps.Keys(s.sources)) {
+		for _, t := range s.sources[id].tasks {
+			k := sourceKey{id, t.Key}
+			if _, ok := rank[k]; !ok {
+				rank[k] = len(rank)
+			}
+		}
+	}
+	return rank
+}
 
 // visible is the tasks not dismissed by tab and key; of those sharing a tab and key across sources, only the newest created shows.
 func (s *state) visible() map[slot]task.Task {
