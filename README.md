@@ -1,6 +1,6 @@
 # Roundup
 
-A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships three: Slack to-dos and unread mentions and DMs, pull requests waiting for your review, and your own open pull requests.
+A macOS menu bar app that gathers the things waiting on you into one list. The app shows the list; every source is a separate program that speaks a [small protocol](PROTOCOL.md). This repository ships four: Slack to-dos and unread mentions and DMs, pull requests waiting for your review, your own open pull requests, and the Shortcut cards you own.
 
 It is built on [MyGo](https://github.com/egoist/mygo).
 
@@ -22,6 +22,7 @@ bin/roundup
 - `bin/roundup`: the app.
 - `bin/roundup-slack`: the Slack plugin.
 - `bin/roundup-github`: the GitHub plugin.
+- `bin/roundup-shortcut`: the Shortcut plugin.
 - `bin/slk`: a command-line client for the Slack session, used to try out Slack calls and events (`bin/slk --help`).
 
 The app runs the sources named in its configuration file, described below. With no configuration file it runs none, and the panel says where to put one.
@@ -60,13 +61,15 @@ A `command` entry runs a program you already have: an absolute path and its argu
 {
   "sources": [
     {"command": ["/path/to/roundup/bin/roundup-slack", "-workspace", "acme"]},
-    {"command": ["/path/to/roundup/bin/roundup-github", "-bot-login", "deploybot", "reviews"]}
+    {"command": ["/path/to/roundup/bin/roundup-github", "-bot-login", "deploybot", "reviews"]},
+    {"command": ["/path/to/roundup/bin/roundup-shortcut"]}
   ]
 }
 ```
 
 - `roundup-slack -workspace <name>` is the Slack source. `<name>` is your Slack subdomain, as in `acme.slack.com`.
 - `roundup-github [-bot-login <login>]... [-exclude-branch-prefix <prefix>]... reviews` lists pull requests waiting for your review, and `authored` lists your own open pull requests. Each is its own program, so list both to get both. `-bot-login` names an account that acts for automation but appears on GitHub as an ordinary user; its comments are not counted as comments from a person. Repeat the flag for more than one account. `-exclude-branch-prefix <prefix>` hides pull requests whose head branch starts with `<prefix>`, such as `prototype/`; repeat it for more than one prefix, and give it to each source it should apply to.
+- `roundup-shortcut [-waiting-state <name>]...` lists the cards you own that are not done, across every workflow, with started cards first. It needs a Shortcut API token: create one in Shortcut's settings under API tokens, then paste it in Roundup's settings window (the gear in the panel's footer). Roundup keeps it in the login Keychain. `-waiting-state <name>` names a started workflow state to show as waiting on others, in amber; it defaults to `With Others`, and you can repeat it.
 
 [PROTOCOL.md](PROTOCOL.md) describes the protocol, for writing another source.
 
@@ -81,6 +84,7 @@ This installs a launch agent at `~/Library/LaunchAgents/local.roundup.plist` tha
 ## Where it keeps things
 
 - The Slack session: in the login Keychain, under the service `slk`.
+- Values you give a source in the settings window, such as the Shortcut API token: in the login Keychain.
 - The Chrome profile used to sign in to Slack: `~/Library/Application Support/slk/chrome-profile/`
 - Dismissed tasks, and which tabs are hidden: `~/Library/Application Support/roundup/`
 - Plugins installed from `package` entries: `~/Library/Application Support/roundup/plugins/bin/`

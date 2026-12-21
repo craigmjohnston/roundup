@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.app.shortcut.com/api/v3/member",
+    "body": null,
+    "headers": {
+      "Shortcut-Token": "<redacted>"
+    }
+  },
+  "status": 200,
+  "body": {
+    "id": "07ee13a6-277f-05cc-bebc-216d00b4513d",
+    "is_owner": false,
+    "mention_name": "robin",
+    "name": "Robin Ash",
+    "role": "member",
+    "workspace2": {
+      "id": "4d4d6522-b2b3-a2bb-8d6c-27c9fe6272b6",
+      "created_at": "2016-09-01T08:43:22Z",
+      "default_workflow_id": 500000009,
+      "estimate_scale": [],
+      "korey_enabled": true,
+      "name": "Acme",
+      "url_slug": "acme",
+      "utc_offset": "Z"
+    },
+    "organization2": {
+      "id": "2dd226ba-f3da-947e-5b7e-5ce1b2c356f1"
+    }
+  }
+}
