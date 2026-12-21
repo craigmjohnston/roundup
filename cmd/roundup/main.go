@@ -54,6 +54,12 @@ type app struct {
 	pops       map[string]*countPop
 	trayShown  trayShown
 	sortIndex  int
+	// lastDrag is the previous frame's drag, read by the tiles drawn before the dragged one.
+	drag     *tileDrag
+	lastDrag *tileDrag
+	offsets  map[string]*ui.Point
+	settling map[string]bool
+	slides   int
 }
 
 func main() {
@@ -194,6 +200,7 @@ func (a *app) useDismissals(path string) {
 func (a *app) useHiddenTabs(path string) {
 	a.st.hiddenTabsPath = path
 	a.st.hiddenTabs = loadHiddenTabs(path)
+	a.st.tabOrder = loadTabOrder(path)
 	a.st.rebuild()
 }
 

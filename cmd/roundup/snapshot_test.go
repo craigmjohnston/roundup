@@ -69,6 +69,13 @@ func TestSnapshots(t *testing.T) {
 		scenario("one-hidden", snapshotTasks, func(a *app) { a.st.SoloTab("github-reviews"); a.st.ToggleTab(snapshotMineTab) }),
 		scenario("solo", snapshotTasks, func(a *app) { a.st.SoloTab(snapshotMineTab) }),
 		scenario("folded", snapshotTasks, func(a *app) { a.st.ToggleFold("github-reviews") }),
+		scenario("reordered", snapshotTasks, func(a *app) { a.st.MoveTab("github-reviews", 0) }),
+		{name: "dragging", tasks: snapshotTasks, after: func(tt *ui.Tester) { dragTileHalfway(tt, "Review requests", -1) }},
+		{name: "tile-hover", tasks: snapshotTasks, after: func(tt *ui.Tester) {
+			tile, _ := tt.AccessByRole(ui.RoleToggleButton, "Review requests")
+			tt.Move(tile.Bounds.X+tile.Bounds.W/2, tile.Bounds.Y+tile.Bounds.H/2)
+			tt.Advance(time.Second)
+		}},
 		scenario("photo-loading", snapshotTasks, func(a *app) { a.avatars = offlineAvatars(t) }),
 		scenario("many-mine", many),
 		scenario("few-main-many-mine", func(now time.Time) []task.Task {
@@ -136,6 +143,9 @@ func TestSnapshots(t *testing.T) {
 			tt.SetScale(snapshotScale())
 			tt.Frame()
 			tt.Advance(time.Second)
+			if sc.after != nil {
+				sc.after(tt)
+			}
 			writeSnapshot(t, tt, dir, sc.name, dark)
 
 			if sc.name != "list" {
@@ -153,6 +163,22 @@ func TestSnapshots(t *testing.T) {
 			}
 		}
 	}
+}
+
+// dragTileHalfway holds the named tile a slot and a half along the strip, to the right for 1 and to the left for -1.
+func dragTileHalfway(tt *ui.Tester, name string, direction float32) {
+	tile, ok := tt.AccessByRole(ui.RoleToggleButton, name)
+	if !ok {
+		panic("no tile " + name)
+	}
+	b := tile.Bounds
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	tt.Press(x, y)
+	for i := 1; i <= 8; i++ {
+		tt.Move(x+direction*1.5*(b.W+tileGap)*float32(i)/8, y)
+		tt.Frame()
+	}
+	tt.Advance(time.Second)
 }
 
 // snapshotSources describes the sources a person typically runs, with the icons the plugins ship.
@@ -202,6 +228,7 @@ type snapshotScenario struct {
 	tasks   func(now time.Time) []task.Task
 	expired bool
 	setup   []func(a *app)
+	after   func(tt *ui.Tester)
 }
 
 // infoSource is a source that only describes itself.

@@ -68,6 +68,7 @@ The same thing can show up from two sources, such as a bot in Slack announcing a
 - Tasks in the same tab with the same key from different sources are one row, the newest `Created`.
 - The top of the panel is a strip of tiles: All, then one per tab with its icon and count, then the sort button. A tab's `avatarUrl` photo is a badge on its icon's lower right.
 - Clicking a tile shows only its tab, as a tab would. Shift-click or Command-click adds the tab to the ones shown or takes it out; from All it shows only that tab, and taking out the last one shows them all. All shows every tab. The set is saved to `hidden-tabs.json` beside `dismissed.json`.
+- Dragging a tile other than All along the strip sets the tab order, and the list's sections follow it. A press that moves under 4pt still clicks. The order is saved in `hidden-tabs.json` as `order`; a tab it lacks goes last, and a tab that is absent keeps its place.
 - All is raised while every tab shows; otherwise the shown tabs are. All counts every tab and does not change as tabs are hidden.
 - While more than one shown tab has tasks, each is a foldout with its name and count; folding lasts until the app quits. With one, its rows show with no heading.
 - The footer says when a source last delivered its tasks, or "Showing 2 of 3 sources." with "Show all" while tabs are hidden, beside a refresh button.

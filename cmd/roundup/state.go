@@ -41,6 +41,8 @@ type state struct {
 	// hiddenTabs is the IDs of the tabs the user has toggled off, saved to hiddenTabsPath when that is set.
 	hiddenTabs     map[string]bool
 	hiddenTabsPath string
+	// tabOrder is the user's saved tab order; tabs it lacks follow in plugin order.
+	tabOrder []string
 	// folded is the IDs of the tabs whose foldouts the user has closed; it lasts until the app quits.
 	folded map[string]bool
 	// updated is when a source last delivered its tasks.
@@ -208,11 +210,41 @@ func (s *state) ShowAllTabs() error {
 	return s.saveHiddenTabs()
 }
 
+// MoveTab puts the tab at index to among the tabs shown in the strip and saves the order. Saved tabs that are absent keep their places. The error is from saving.
+func (s *state) MoveTab(id string, to int) error {
+	from := slices.IndexFunc(s.tabs, func(t tab) bool { return t.ID == id })
+	if from < 0 || from == to || to < 0 || to >= len(s.tabs) {
+		return nil
+	}
+	present := map[string]bool{}
+	full := slices.Clone(s.tabOrder)
+	for _, t := range s.tabs {
+		present[t.ID] = true
+		if !slices.Contains(full, t.ID) {
+			full = append(full, t.ID)
+		}
+	}
+	full = slices.DeleteFunc(full, func(x string) bool { return x == id })
+	var rest []string
+	for _, x := range full {
+		if present[x] {
+			rest = append(rest, x)
+		}
+	}
+	at := len(full)
+	if to < len(rest) {
+		at = slices.Index(full, rest[to])
+	}
+	s.tabOrder = slices.Insert(full, at, id)
+	s.rebuild()
+	return s.saveHiddenTabs()
+}
+
 func (s *state) saveHiddenTabs() error {
 	if s.hiddenTabsPath == "" {
 		return nil
 	}
-	return saveHiddenTabs(s.hiddenTabsPath, s.hiddenTabs)
+	return saveHiddenTabs(s.hiddenTabsPath, s.hiddenTabs, s.tabOrder)
 }
 
 func (s *state) shownTabs() int {
@@ -298,8 +330,14 @@ func (s *state) rebuild() {
 	for at, t := range s.visible() {
 		byTab[at.tab] = append(byTab[at.tab], t)
 	}
+	saved := func(id string) int {
+		if i := slices.Index(s.tabOrder, id); i >= 0 {
+			return i
+		}
+		return len(s.tabOrder)
+	}
 	order := slices.SortedFunc(maps.Keys(defs), func(a, b string) int {
-		return cmp.Or(cmp.Compare(defs[a].tab.Order, defs[b].tab.Order), cmp.Compare(defs[a].tab.Name, defs[b].tab.Name), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(saved(a), saved(b)), cmp.Compare(defs[a].tab.Order, defs[b].tab.Order), cmp.Compare(defs[a].tab.Name, defs[b].tab.Name), cmp.Compare(a, b))
 	})
 	everyHidden := len(order) > 0 && !slices.ContainsFunc(order, func(id string) bool { return !s.hiddenTabs[id] })
 	s.tabs = nil
