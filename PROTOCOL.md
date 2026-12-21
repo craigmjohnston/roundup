@@ -81,6 +81,7 @@ A task has these fields. Only `key` is required.
 | `lead` | `{"symbol": "<SF Symbol name>", "tone": "<tone>"}`. Leads the row with a status circle. |
 | `badge` | A key in the source's `icons`: the mark on the lead's corner instead of the source icon. |
 | `detail` | The left of the row's second line. |
+| `tag` | `{"text": "<label>", "color": "#rrggbb"}`. A short label at the start of the second line, after a dot in its colour. The app adjusts the colour's lightness and chroma to suit the theme, and keeps its hue. A `color` that is not `#rrggbb` draws no dot. |
 | `readouts` | The right of the second line, in order (see below). |
 | `outcome` | `"failed"` or `"succeeded"`. Counts the task in the menu bar's red or green number. |
 | `completes` | `true` when dismissing the task marks it complete where it came from (see `dismiss`). The dismiss button shows a check in a circle, labelled "Mark complete". |
@@ -173,7 +174,7 @@ A row has a 28-point round lead on the left, two lines of text in the middle, an
 
 - **Lead.** With `lead`, a circle tinted by its `tone` around its SF Symbol. Without it, the person's photo (`avatarUrl`) when `person` is set, otherwise the source's icon on a grey tile. A circle or photo gets a small mark on its lower-right corner: the task's `badge` icon, or else the source's own icon. The icon is the source's `icon` key, or `badge` key, looked up in `icons`.
 - **Title.** The first line, on one line, clipped with an ellipsis.
-- **Second line.** `detail` on the left in muted text. On the right, the `readouts` in order, with a gap between them. A readout with a `symbol` draws it in its `tone` (muted when neutral) before the text; without one it is muted text. A readout with `alert` is coloured by its tone and keeps its room before `detail` does. A task with no readouts shows its `due` date there instead.
+- **Second line.** `tag` first, when set: a 7-point dot, then its text in 10-point semibold muted text, cut short with an ellipsis at about 84 points. Then `detail` on the left in muted text. On the right, the `readouts` in order, with a gap between them. A readout with a `symbol` draws it in its `tone` (muted when neutral) before the text; without one it is muted text. A readout with `alert` is coloured by its tone and keeps its room before `detail` does. A task with no readouts shows its `due` date there instead.
 - **Click.** Opens `url`, then closes the panel.
 - **Dismiss.** Hides the task as it is: the app remembers `key` with `created`, and shows the task again if `created` changes. Dismissals of tasks that leave the list are forgotten. The app also sends the program `dismiss`. A task with `completes` shows a check in a circle instead of a cross.
 - **Symbols.** Any SF Symbol name works. The app draws a few common ones at tuned sizes (`checkmark`, `xmark`, `plusminus`, `bubble.left.fill`) and the rest at a default size.
@@ -191,7 +192,7 @@ The panel shows one tab for each tab id, and lists the shown tabs' tasks one aft
 | `badge` | A key in the source's `icons`, drawn small on the lower-right corner of the tab's icon when it has no `avatarUrl`. |
 | `order` | Lower sorts first. Tabs with equal `order` sort by `name`. |
 | `counted` | `true` counts the tab's tasks in the menu bar number. |
-| `sort` | `"due"` follows the panel's sort button: soonest `due` first, with tasks that have no due date after them in order of `created`. `"newest"` puts the newest `created` first. Defaults to `"due"`. |
+| `sort` | `"due"` follows the panel's sort button: soonest `due` first, with tasks that have no due date after them in order of `created`. `"newest"` puts the newest `created` first. `"source"` keeps the order the source sends its tasks in; tasks from several sources list the lowest source `id` first. Defaults to `"due"`. |
 
 A source that lists no tabs gets one default tab: its `id` is the source's `id`, and its name and icon come from the source, and it is counted and sorted by `due`. A task that names a tab the source does not list gets a tab with that `id` as its name, not counted.
 

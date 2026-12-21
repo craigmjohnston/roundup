@@ -186,25 +186,47 @@ func TestStateTabs(t *testing.T) {
 func TestStateTabSort(t *testing.T) {
 	build := func() *state {
 		var s state
-		s.AddSource(task.Info{ID: "x", Tabs: []task.Tab{{ID: "due", Order: 1}, {ID: "newest", Order: 2, Sort: task.TabSortNewest}}})
+		s.AddSource(task.Info{ID: "x", Tabs: []task.Tab{{ID: "due", Order: 1}, {ID: "newest", Order: 2, Sort: task.TabSortNewest}, {ID: "source", Order: 3, Sort: task.TabSortSource}}})
 		s.Snapshot("x", []task.Task{
 			{Source: "x", Key: "d-old-due-first", Tab: "due", Due: day(1), Created: day(1)},
 			{Source: "x", Key: "d-new-due-last", Tab: "due", Due: day(8), Created: day(8)},
 			{Source: "x", Key: "n-old-due-first", Tab: "newest", Due: day(1), Created: day(1)},
 			{Source: "x", Key: "n-new-due-last", Tab: "newest", Due: day(8), Created: day(8)},
+			{Source: "x", Key: "s-mid", Tab: "source", Due: day(4), Created: day(4)},
+			{Source: "x", Key: "s-last-due-first", Tab: "source", Due: day(1), Created: day(1)},
+			{Source: "x", Key: "s-first-due-last", Tab: "source", Due: day(8), Created: day(8)},
 		})
 		return &s
 	}
 
 	t.Run("a due tab follows the due sort and a newest tab is always newest first", func(t *testing.T) {
 		s := build()
-		assertRows(t, s, "## due", "d-old-due-first", "d-new-due-last", "## newest", "n-new-due-last", "n-old-due-first")
+		assertRows(t, s, "## due", "d-old-due-first", "d-new-due-last", "## newest", "n-new-due-last", "n-old-due-first", "## source", "s-mid", "s-last-due-first", "s-first-due-last")
 	})
 
 	t.Run("the sort button reorders a due tab and leaves a newest tab alone", func(t *testing.T) {
 		s := build()
 		s.SetSort(sortAdded)
-		assertRows(t, s, "## due", "d-new-due-last", "d-old-due-first", "## newest", "n-new-due-last", "n-old-due-first")
+		assertRows(t, s, "## due", "d-new-due-last", "d-old-due-first", "## newest", "n-new-due-last", "n-old-due-first", "## source", "s-mid", "s-last-due-first", "s-first-due-last")
+	})
+
+	t.Run("a source tab lists the lowest source id first, then each source's own order, and keeps the newest of a shared task", func(t *testing.T) {
+		var s state
+		tab := task.Tab{ID: "shared", Sort: task.TabSortSource}
+		s.AddSource(task.Info{ID: "b", Tabs: []task.Tab{tab}})
+		s.AddSource(task.Info{ID: "a", Tabs: []task.Tab{tab}})
+		s.Snapshot("b", []task.Task{
+			{Source: "b", Key: "b2", Tab: "shared", Created: day(1)},
+			{Source: "b", Key: "dup", Tab: "shared", Created: day(9)},
+			{Source: "b", Key: "b1", Tab: "shared", Created: day(2)},
+		})
+		s.Snapshot("a", []task.Task{
+			{Source: "a", Key: "a3", Tab: "shared", Created: day(3)},
+			{Source: "a", Key: "dup", Tab: "shared", Created: day(4)},
+			{Source: "a", Key: "a1", Tab: "shared", Created: day(5)},
+		})
+
+		assertRows(t, &s, "## shared", "a3", "a1", "b2", "dup", "b1")
 	})
 }
 
