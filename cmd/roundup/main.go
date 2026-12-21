@@ -54,6 +54,9 @@ type app struct {
 	pops       map[string]*countPop
 	trayShown  trayShown
 	sortIndex  int
+	store      settingsStore
+	settings   settingsDialog
+	runs       map[string]context.CancelFunc
 }
 
 func main() {
@@ -90,6 +93,7 @@ func newApp(configPath string) (*app, error) {
 	a := &app{openURL: mygo.Shell.OpenExternal, configHint: configHint(configPath)}
 	a.useSources(buildSources(cfg)...)
 	a.useAvatars()
+	a.useSettings(keychainStore{})
 	path, err := dismissalsPath()
 	if err != nil {
 		log.Print("dismissals: ", err)
@@ -221,8 +225,9 @@ func (a *app) ready() {
 	if len(a.sources) > 0 {
 		go a.spinUntilLoaded()
 	}
+	a.configureSources()
 	for _, src := range a.sources {
-		go a.runSource(src)
+		a.startRun(src)
 	}
 }
 
@@ -250,9 +255,23 @@ func (a *app) spinUntilLoaded() {
 	}
 }
 
-func (a *app) runSource(src task.Source) {
+// startRun runs the source in the background, stopping an earlier run of it first.
+func (a *app) startRun(src task.Source) {
+	id := src.Info().ID
+	if a.runs == nil {
+		a.runs = map[string]context.CancelFunc{}
+	}
+	if stop := a.runs[id]; stop != nil {
+		stop()
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	a.runs[id] = stop
+	go a.runSource(ctx, src)
+}
+
+func (a *app) runSource(ctx context.Context, src task.Source) {
 	name := src.Info().ID
-	err := src.Run(context.Background(), func(tasks []task.Task) {
+	err := src.Run(ctx, func(tasks []task.Task) {
 		mygo.RunOnMain(func() {
 			if err := a.st.Snapshot(name, tasks); err != nil {
 				log.Print("dismissals: ", err)
@@ -285,7 +304,7 @@ func (a *app) signIn(src task.Source, signer task.SignIn) {
 				a.st.SignInFailed(name, err)
 			} else {
 				a.st.SignedIn(name)
-				go a.runSource(src)
+				a.startRun(src)
 			}
 			a.refresh()
 		})
@@ -413,6 +432,7 @@ func (a *app) view(c *ui.Context) {
 		a.line(c, pal)
 		a.footer(c, pal)
 	})
+	a.settingsModal(c)
 }
 
 // notice fills the body with one muted line, centred.
@@ -433,6 +453,9 @@ func (a *app) signedOutNotice(c *ui.Context, src task.Source) {
 			a.sourceIcon(c, info.ID, iconSize)
 			ui.Text(c, info.Name+" is signed out").FontSize(13).Grow(1).SingleLine()
 			if !canSignIn {
+				if len(info.Settings) > 0 {
+					ui.Button(c.Key("settings-"+info.ID), "Open settings").OnClick(a.openSettings)
+				}
 				return
 			}
 			label := "Sign in"

@@ -109,6 +109,8 @@ func TestSnapshots(t *testing.T) {
 		scenario("empty", func(time.Time) []task.Task { return nil }),
 		{name: "signed-out", expired: true, tasks: func(now time.Time) []task.Task { m, _ := split(now); return m[:2] }},
 		{name: "loading", tasks: nil},
+		scenario("settings", snapshotTasks, withAcme(map[[2]string]string{{"acme", "token"}: "sc_a1b2c3d4"}), func(a *app) { a.openSettings() }),
+		scenario("needs-settings", snapshotTasks, withAcme(nil), func(a *app) { a.st.SignedOut("acme") }),
 	}
 	for _, dark := range []bool{false, true} {
 		a := &app{configHint: configHint(filepath.Join(os.Getenv("HOME"), ".config/roundup/config.json"))}
@@ -187,6 +189,22 @@ func snapshotSources(t *testing.T) []task.Source {
 		Icons: map[string]task.Icon{"staging": {SVG: snapshotBadge("#f5c518")}, "production": {SVG: snapshotBadge("#0fd354")}, "github": {SVG: githubSVG, Template: true}},
 		Tabs:  []task.Tab{snapshotMine},
 	}}}
+}
+
+// withAcme adds a source that declares a secret token setting, with the values the store holds.
+func withAcme(stored map[[2]string]string) func(a *app) {
+	return func(a *app) {
+		acme := infoSource{task.Info{
+			ID:       "acme",
+			Name:     "Acme",
+			Icon:     "mark",
+			Icons:    map[string]task.Icon{"mark": {SVG: snapshotBadge("#7c5cff")}},
+			Settings: []task.Setting{{ID: "token", Name: "API token", Secret: true, Help: "Create one in your Acme account settings under API tokens."}},
+		}}
+		a.sources = append(a.sources, acme)
+		a.st.AddSource(acme.Info())
+		a.useSettings(&fakeSettingsStore{values: stored})
+	}
 }
 
 // snapshotAll delivers each source its own tasks, and an empty snapshot when it has none.

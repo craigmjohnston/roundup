@@ -85,6 +85,18 @@ func (a *app) footer(c *ui.Context, pal palette) {
 		if len(a.sources) == 0 {
 			return
 		}
+		if len(a.sourcesWithSettings()) > 0 {
+			settings := ui.ButtonBase(c.Key("settings")).Size(iconButtonSize, iconButtonSize).Shrink(0).Radius(8).Label("Settings").Tooltip("Settings")
+			if settings.Hovered() {
+				settings.Background(pal.hover)
+			}
+			settings.Children(func() {
+				sfsymbols.Symbol(c, "gearshape").Size(13).Color(t.TextMuted).Weight(sfsymbols.Medium)
+			})
+			if settings.Clicked() {
+				a.openSettings()
+			}
+		}
 		refresh := ui.ButtonBase(c.Key("refresh")).Size(iconButtonSize, iconButtonSize).Shrink(0).Radius(8).Label("Refresh").Tooltip("Refresh")
 		if refresh.Hovered() {
 			refresh.Background(pal.hover)

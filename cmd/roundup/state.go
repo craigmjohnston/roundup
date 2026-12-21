@@ -258,11 +258,11 @@ func (s *state) SetSort(m sortMode) {
 	s.rebuild()
 }
 
-// noticeHeight is the height of the source's signed-out notice, which depends on its Sign in button and failure line.
+// noticeHeight is the height of the source's signed-out notice, including its button and failure line.
 func (s *state) noticeHeight(id string) float32 {
 	src := s.source(id)
 	h := float32(noticeHeight)
-	if src.canSignIn {
+	if src.canSignIn || len(src.info.Settings) > 0 {
 		h = noticeSignInHeight
 	}
 	if src.signInErr != "" {
