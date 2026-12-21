@@ -29,6 +29,8 @@ type Task struct {
 	Badge string `json:"badge,omitempty"`
 	// Detail is the left of the row's second line.
 	Detail string `json:"detail,omitempty"`
+	// Tag is a short label drawn at the start of the second line, after a dot in its colour.
+	Tag *Tag `json:"tag,omitempty"`
 	// Readouts sit at the right of the second line, in order. A task with none shows its due date there.
 	Readouts []Readout `json:"readouts,omitempty"`
 	// Outcome counts the task in the menu bar's failed or succeeded number.
@@ -71,6 +73,13 @@ type Status struct {
 	// Symbol is an SF Symbol name.
 	Symbol string `json:"symbol"`
 	Tone   Tone   `json:"tone,omitempty"`
+}
+
+// Tag is a row's short label with a colour the app adjusts to suit the theme.
+type Tag struct {
+	Text string `json:"text"`
+	// Color is #rrggbb; a value that does not parse draws no dot.
+	Color string `json:"color,omitempty"`
 }
 
 // Readout is one item at the right of a row's second line.
@@ -127,6 +136,8 @@ const (
 	TabSortDue TabSort = "due"
 	// TabSortNewest puts the newest created first.
 	TabSortNewest TabSort = "newest"
+	// TabSortSource keeps the order each source sends its tasks in.
+	TabSortSource TabSort = "source"
 )
 
 // Tab is a source's way of grouping tasks. Tabs with the same ID from different sources are one tab, defined by the source with the lowest ID.

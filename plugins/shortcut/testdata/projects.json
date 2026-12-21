@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.app.shortcut.com/api/v3/projects",
+    "body": null,
+    "headers": {
+      "Shortcut-Token": "<redacted>"
+    }
+  },
+  "status": 200,
+  "body": [
+    {
+      "app_url": "https://app.shortcut.com/acme/project/115888",
+      "description": "",
+      "archived": false,
+      "entity_type": "project",
+      "days_to_thermometer": 5,
+      "color": "#aa44dd",
+      "workflow_id": 500000009,
+      "name": "Widgets",
+      "global_id": "v2:pr:4d4d6522-b2b3-a2bb-8d6c-27c9fe6272b6:115888",
+      "start_time": "2026-08-12T09:43:37Z",
+      "updated_at": "2026-08-12T09:43:37Z",
+      "follower_ids": [],
+      "external_id": null,
+      "id": 115888,
+      "show_thermometer": true,
+      "team_id": 4882,
+      "iteration_length": 2,
+      "abbreviation": "WID",
+      "stats": {
+        "num_stories": 20,
+        "num_points": 0,
+        "num_related_documents": 0
+      },
+      "created_at": "2026-08-12T09:43:37Z"
+    },
+    {
+      "app_url": "https://app.shortcut.com/acme/project/86707",
+      "description": "",
+      "archived": false,
+      "entity_type": "project",
+      "days_to_thermometer": 5,
+      "color": "#37710c",
+      "workflow_id": 500000009,
+      "name": "Gadgets",
+      "global_id": "v2:pr:4d4d6522-b2b3-a2bb-8d6c-27c9fe6272b6:86707",
+      "start_time": "2024-03-25T10:02:20Z",
+      "updated_at": "2025-08-19T08:40:13Z",
+      "follower_ids": [
+        "3b9f1c52-6d7e-4a18-9c04-5e2a7d1b8f36"
+      ],
+      "external_id": null,
+      "id": 86707,
+      "show_thermometer": true,
+      "team_id": 4882,
+      "iteration_length": 2,
+      "abbreviation": null,
+      "stats": {
+        "num_stories": 187,
+        "num_points": 0,
+        "num_related_documents": 0
+      },
+      "created_at": "2024-03-25T10:02:20Z"
+    },
+    {
+      "app_url": "https://app.shortcut.com/acme/project/33410",
+      "description": "Keeping track of issues and improvements to event tracking.",
+      "archived": false,
+      "entity_type": "project",
+      "days_to_thermometer": 5,
+      "color": "#ff5555",
+      "workflow_id": 500000009,
+      "name": "Telemetry",
+      "global_id": "v2:pr:4d4d6522-b2b3-a2bb-8d6c-27c9fe6272b6:33410",
+      "start_time": "2019-02-13T13:24:51Z",
+      "updated_at": "2019-02-13T13:24:51Z",
+      "follower_ids": [],
+      "external_id": null,
+      "id": 33410,
+      "show_thermometer": true,
+      "team_id": 4882,
+      "iteration_length": 2,
+      "abbreviation": null,
+      "stats": {
+        "num_stories": 139,
+        "num_points": 0,
+        "num_related_documents": 0
+      },
+      "created_at": "2019-02-13T13:24:51Z"
+    },
+    {
+      "app_url": "https://app.shortcut.com/acme/project/120080",
+      "description": "",
+      "archived": false,
+      "entity_type": "project",
+      "days_to_thermometer": 5,
+      "color": "#007cbd",
+      "workflow_id": 500000009,
+      "name": "Contact centre integration",
+      "global_id": "v2:pr:4d4d6522-b2b3-a2bb-8d6c-27c9fe6272b6:120080",
+      "start_time": "2026-12-07T10:34:55Z",
+      "updated_at": "2026-12-07T10:34:55Z",
+      "follower_ids": [],
+      "external_id": null,
+      "id": 120080,
+      "show_thermometer": true,
+      "team_id": 4882,
+      "iteration_length": 2,
+      "abbreviation": null,
+      "stats": {
+        "num_stories": 1,
+        "num_points": 0,
+        "num_related_documents": 0
+      },
+      "created_at": "2026-12-07T10:34:55Z"
+    }
+  ]
+}

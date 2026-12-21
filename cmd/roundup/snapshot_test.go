@@ -68,6 +68,7 @@ func TestSnapshots(t *testing.T) {
 		scenario("list", snapshotTasks),
 		scenario("one-hidden", snapshotTasks, func(a *app) { a.st.SoloTab("github-reviews"); a.st.ToggleTab(snapshotMineTab) }),
 		scenario("solo", snapshotTasks, func(a *app) { a.st.SoloTab(snapshotMineTab) }),
+		scenario("solo-shortcut", snapshotTasks, func(a *app) { a.st.SoloTab("shortcut") }),
 		scenario("folded", snapshotTasks, func(a *app) { a.st.ToggleFold("github-reviews") }),
 		scenario("photo-loading", snapshotTasks, func(a *app) { a.avatars = offlineAvatars(t) }),
 		scenario("many-mine", many),
@@ -172,6 +173,10 @@ func snapshotSources(t *testing.T) []task.Source {
 	if err != nil {
 		t.Fatal(err)
 	}
+	shortcutSVG, err := os.ReadFile("../../plugins/shortcut/shortcut.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
 	github := func(id string, tabs ...task.Tab) infoSource {
 		return infoSource{task.Info{ID: id, Name: "GitHub", Icon: "github", Icons: map[string]task.Icon{"github": {SVG: githubSVG, Template: true}}, Tabs: tabs}}
 	}
@@ -182,7 +187,11 @@ func snapshotSources(t *testing.T) []task.Source {
 	slackIcons := map[string]task.Icon{"slack": {SVG: slackSVG}, "mention": {SVG: mentionSVG, Template: true}}
 	slack := signInSource{infoSource: infoSource{task.Info{ID: "slack-later", Name: "Slack", Icon: "slack", Icons: slackIcons, Tabs: slackTabs}}, signIn: func(context.Context) error { return nil }}
 	reviews := task.Tab{ID: "github-reviews", Name: "Review requests", Order: 2, Counted: true, Sort: task.TabSortDue}
-	return []task.Source{slack, github("github-reviews", reviews), github("github-authored", snapshotMine), infoSource{task.Info{
+	shortcut := infoSource{task.Info{
+		ID: "shortcut", Name: "Shortcut", Icon: "shortcut", Icons: map[string]task.Icon{"shortcut": {SVG: shortcutSVG, Template: true}},
+		Tabs: []task.Tab{{ID: "shortcut", Name: "Your Shortcut cards", Order: 4, Counted: true, Sort: task.TabSortSource}},
+	}}
+	return []task.Source{slack, github("github-reviews", reviews), github("github-authored", snapshotMine), shortcut, infoSource{task.Info{
 		ID:    snapshotDeploysSource,
 		Name:  "Deploys",
 		Icon:  "staging",
@@ -331,11 +340,25 @@ func snapshotTasks(now time.Time) []task.Task {
 	alert := func(text string) task.Readout {
 		return task.Readout{Symbol: "xmark", Tone: task.ToneDanger, Text: text, Alert: true}
 	}
+	card := func(key, title string, lead task.Status, tag *task.Tag, due int, readouts ...task.Readout) task.Task {
+		tk := task.Task{Key: key, Source: "shortcut", Title: title, Created: day(3), URL: "https://example.com/" + key, Lead: &lead, Detail: "sc-" + key, Tag: tag, Readouts: readouts}
+		if due > 0 {
+			tk.Due = day(due)
+		}
+		return tk
+	}
+	feature := task.Status{Symbol: "plus", Tone: task.ToneWarning}
+	bug := task.Status{Symbol: "ladybug", Tone: task.ToneDanger}
+	chore := task.Status{Symbol: "wrench.adjustable", Tone: task.ToneNeutral}
+	started := func(tone task.Tone, name string) task.Readout {
+		return task.Readout{Symbol: "circle.fill", Tone: tone, Text: name, Alert: true}
+	}
+	notStarted := func(name string) task.Readout { return task.Readout{Tone: task.ToneNeutral, Text: name} }
 	return []task.Task{
 		{Key: "s1", Source: "slack-later", Completes: true, Title: "Could we add a search bar for column sorting?", Detail: "Jane Doe in #product", Due: day(10), Created: day(3), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
-		{Key: "s2", Source: "slack-later", Completes: true, Title: "Fix flaky checkout test", Detail: "Sam Lee in #devs", Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
+		{Key: "s2", Source: "slack-later", Completes: true, Title: "Fix flaky checkout test", Detail: "Sam Lee in #devs", Tag: &task.Tag{Text: "WID", Color: "#4f9fe8"}, Due: day(12), Created: day(4), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
 		{Key: "s3", Source: "slack-later", Completes: true, Title: "", Detail: "Alex Kim in #support", Created: day(5), Person: "Alex Kim"},
-		{Key: "s5", Source: "slack-later", Completes: true, Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Created: day(7)},
+		{Key: "s5", Source: "slack-later", Completes: true, Title: "Onboarding call summary: Acme Ltd", Detail: "#customer-calls", Tag: &task.Tag{Text: "Customer onboarding and migrations", Color: "#e8a24f"}, Created: day(7)},
 		{Key: "s4", Source: "slack-later", Title: "Reminder to send the quarterly numbers to finance before the end of the week", Detail: "Reminder", Due: day(14), Created: day(6)},
 		{Key: "u1", Source: "slack-later", Tab: "slack-unread", Title: "Got a minute to look at the pricing page copy?", Detail: "DM with Jane Doe", Created: day(9), Person: "Jane Doe", AvatarURL: snapshotPhotoURL("Jane Doe")},
 		{Key: "u2", Source: "slack-later", Tab: "slack-unread", Title: "@Craig can you check the deploy before standup?", Detail: "Sam Lee in #devs", Created: day(8), Person: "Sam Lee", AvatarURL: snapshotPhotoURL("Sam Lee")},
@@ -353,6 +376,12 @@ func snapshotTasks(now time.Time) []task.Task {
 		deploy("d4", "Use Link for internal links", "site#676", "production", failed, task.OutcomeFailed, 27, task.Readout{Text: "0:48"}, alert("Deploy to production (deployment-tooling/deploy-to-production)")),
 		deploy("d5", "Show teams on the live agents list", "gadgets#1435", "production", done, task.OutcomeSucceeded, 26, task.Readout{Since: now.Add(-4 * time.Minute), Clock: task.ClockAgo}, checks("checkmark", task.ToneSuccess, "3/3 jobs")),
 		deploy("d6", "Cache the folder lookups", "widgets#14667", "staging", done, task.OutcomeSucceeded, 25, task.Readout{Since: now.Add(-2 * time.Hour), Clock: task.ClockAgo}, checks("checkmark", task.ToneSuccess, "5/5 jobs")),
+		card("41207", "Late metrics leave out approved time off", feature, &task.Tag{Text: "AH", Color: "#ceefaa"}, 0, started(task.ToneAccent, "Doing")),
+		card("41188", "Overnight shifts count twice in late occurrences", bug, &task.Tag{Text: "AH", Color: "#ceefaa"}, 0, started(task.ToneWarning, "With Others")),
+		card("40850", "Rotate the staging signing keys", chore, nil, 0, notStarted("Ready")),
+		card("41090", "Move the widgets queue to the new cluster", chore, &task.Tag{Text: "Infrastructure and platform", Color: "#004c82"}, 20),
+		card("40977", "Leaderboard snags from the November review", feature, &task.Tag{Text: "DASH26", Color: "#8b78fa"}, 0, notStarted("Up Next")),
+		card("40911", "Queue names truncate on the wallboard", bug, &task.Tag{Text: "PS", Color: "#dd6e13"}, 0, notStarted("Soon")),
 	}
 }
 

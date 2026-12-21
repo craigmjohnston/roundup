@@ -17,6 +17,12 @@ const (
 	customBadgeOutset   = 4
 	dismissInset        = 6
 	dismissPadding      = 4
+	tagDotSize          = 7
+	tagMaxWidth         = 84
+	tagGap              = 4
+	tagMarginEnd        = 7
+	tagShrink           = 8
+	tagMinWidth         = tagDotSize + tagGap + 18
 )
 
 func (a *app) taskRow(c *ui.Context, pal palette, tk task.Task) {
@@ -111,12 +117,16 @@ func (a *app) cornerBadge(c *ui.Context, tk task.Task, pal palette, rowBackgroun
 
 // detailLine draws the left of a row's second line, then its readouts, or its due date when it has none.
 func (a *app) detailLine(c *ui.Context, tk task.Task) {
+	alert := slices.ContainsFunc(tk.Readouts, func(r task.Readout) bool { return r.Alert })
+	if tk.Tag != nil {
+		tag(c, *tk.Tag, alert)
+	}
 	if len(tk.Readouts) == 0 {
 		muted(c, tk.Detail).Grow(1).Shrink(1).MinWidth(0)
 		muted(c, dueLabel(tk.Due, time.Now()))
 		return
 	}
-	if slices.ContainsFunc(tk.Readouts, func(r task.Readout) bool { return r.Alert }) {
+	if alert {
 		muted(c, tk.Detail).Shrink(0)
 		ui.Row(c).Grow(1).MinWidth(readoutGap)
 	} else {
@@ -130,6 +140,21 @@ func (a *app) detailLine(c *ui.Context, tk task.Task) {
 		for _, ro := range tk.Readouts {
 			a.readout(c, ro)
 		}
+	})
+}
+
+// tag draws a row's dot and label, shrinking to make room for an alert readout when yields is set.
+func tag(c *ui.Context, tg task.Tag, yields bool) {
+	t := c.Theme()
+	shrink := float32(0)
+	if yields {
+		shrink = tagShrink
+	}
+	ui.Row(c).Shrink(shrink).MinWidth(tagMinWidth).Gap(tagGap).MarginEnd(tagMarginEnd).AlignItems(ui.Center).Children(func() {
+		if col, ok := tagDotColor(tg.Color, t.Dark); ok {
+			ui.Row(c).Size(tagDotSize, tagDotSize).Radius(tagDotSize / 2).Background(col)
+		}
+		ui.Text(c, tg.Text).FontSize(10).FontWeight(600).TextColor(t.TextMuted).SingleLine().MaxWidth(tagMaxWidth).Shrink(1).MinWidth(0)
 	})
 }
 

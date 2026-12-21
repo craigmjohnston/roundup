@@ -9,6 +9,7 @@ build: $(MYGO_DIR)
 	go build -o bin/roundup ./cmd/roundup
 	go build -o bin/roundup-slack ./plugins/slack/cmd/roundup-slack
 	go build -o bin/roundup-github ./plugins/github/cmd/roundup-github
+	go build -o bin/roundup-shortcut ./plugins/shortcut/cmd/roundup-shortcut
 	go build -o bin/slk ./plugins/slack/cmd/slk
 
 test: $(MYGO_DIR)
