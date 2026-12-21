@@ -21,6 +21,7 @@ type SourceInfo struct {
 	Icons     map[string]Icon `json:"icons"`
 	Tabs      []task.Tab      `json:"tabs"`
 	CanSignIn bool            `json:"canSignIn"`
+	Settings  []task.Setting  `json:"settings,omitempty"`
 }
 
 // Icon is an SVG in a hello.
@@ -31,7 +32,7 @@ type Icon struct {
 
 // NewHello describes info to the app.
 func NewHello(info task.Info, canSignIn bool) Hello {
-	src := SourceInfo{ID: info.ID, Name: info.Name, Icon: info.Icon, Tabs: info.Tabs, CanSignIn: canSignIn}
+	src := SourceInfo{ID: info.ID, Name: info.Name, Icon: info.Icon, Tabs: info.Tabs, CanSignIn: canSignIn, Settings: info.Settings}
 	if len(info.Icons) > 0 {
 		src.Icons = map[string]Icon{}
 	}
@@ -43,7 +44,7 @@ func NewHello(info task.Info, canSignIn bool) Hello {
 
 // Info is the task.Info the hello describes; Name defaults to the ID.
 func (i SourceInfo) Info() task.Info {
-	info := task.Info{ID: i.ID, Name: i.Name, Icon: i.Icon, Tabs: i.Tabs}
+	info := task.Info{ID: i.ID, Name: i.Name, Icon: i.Icon, Tabs: i.Tabs, Settings: i.Settings}
 	if info.Name == "" {
 		info.Name = i.ID
 	}

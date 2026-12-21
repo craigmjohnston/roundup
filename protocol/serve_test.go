@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,4 +303,171 @@ func TestServeSource_AgainstTheRunner(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no tasks after signing in")
 	}
+}
+
+type settingsSource struct {
+	info     task.Info
+	mu       sync.Mutex
+	token    string
+	configs  []map[string]string
+	starts   chan string
+	finished chan struct{}
+}
+
+func newSettingsSource(settings ...task.Setting) *settingsSource {
+	info := testInfo
+	info.Settings = settings
+	return &settingsSource{info: info, starts: make(chan string, 8), finished: make(chan struct{}, 8)}
+}
+
+func (s *settingsSource) Info() task.Info { return s.info }
+
+func (s *settingsSource) Configure(values map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token = values["token"]
+	s.configs = append(s.configs, values)
+}
+
+func (s *settingsSource) Run(ctx context.Context, update func([]task.Task)) error {
+	s.mu.Lock()
+	token := s.token
+	s.mu.Unlock()
+	s.starts <- token
+	defer func() { s.finished <- struct{}{} }()
+	if len(s.info.Settings) > 0 && token == "" {
+		return task.ErrSignedOut
+	}
+	update([]task.Task{{Key: "1", Title: "token " + token}})
+	<-ctx.Done()
+	return nil
+}
+
+func (s *settingsSource) wantStart(t *testing.T, token string) {
+	t.Helper()
+	select {
+	case got := <-s.starts:
+		if got != token {
+			t.Errorf("run started with token %q, want %q", got, token)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not start")
+	}
+}
+
+func (s *settingsSource) wantNoStart(t *testing.T) {
+	t.Helper()
+	select {
+	case got := <-s.starts:
+		t.Fatalf("run started with token %q", got)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+type signInSettingsSource struct {
+	*settingsSource
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *signInSettingsSource) SignIn(ctx context.Context) error {
+	s.entered <- struct{}{}
+	<-s.release
+	return nil
+}
+
+func TestServeSource_Settings(t *testing.T) {
+	token := task.Setting{ID: "token", Name: "API token", Secret: true, Help: "Create one in the account settings."}
+	start := func(t *testing.T, src *settingsSource) *protocoltest.Session {
+		return protocoltest.Start(t, func(ctx context.Context, in io.Reader, out io.Writer) error {
+			return protocol.ServeSource(ctx, in, out, src)
+		})
+	}
+
+	t.Run("the hello lists the settings", func(t *testing.T) {
+		s := start(t, newSettingsSource(token))
+		hello := s.Want("hello")
+		want := []any{map[string]any{"id": "token", "name": "API token", "secret": true, "help": "Create one in the account settings."}}
+		if got := hello["source"].(map[string]any)["settings"]; !reflect.DeepEqual(want, got) {
+			t.Errorf("want %v, got %v", want, got)
+		}
+	})
+
+	t.Run("run waits for the first settings, which configure the source", func(t *testing.T) {
+		src := newSettingsSource(token)
+		s := start(t, src)
+		s.Want("hello")
+		src.wantNoStart(t)
+
+		s.SendSettings(map[string]string{"token": "abc"})
+		src.wantStart(t, "abc")
+		if got := s.Want("tasks")["tasks"].([]any)[0].(map[string]any)["title"]; got != "token abc" {
+			t.Errorf("want the task to carry the token, got %v", got)
+		}
+	})
+
+	t.Run("a later settings restarts run with the new values", func(t *testing.T) {
+		src := newSettingsSource(token)
+		s := start(t, src)
+		s.Want("hello")
+		s.SendSettings(map[string]string{"token": "abc"})
+		src.wantStart(t, "abc")
+		s.Want("tasks")
+
+		s.SendSettings(map[string]string{"token": "def"})
+		<-src.finished
+		src.wantStart(t, "def")
+		if got := s.Want("tasks")["tasks"].([]any)[0].(map[string]any)["title"]; got != "token def" {
+			t.Errorf("want the task to carry the new token, got %v", got)
+		}
+	})
+
+	t.Run("a source missing a value is signed out until settings supply it", func(t *testing.T) {
+		src := newSettingsSource(token)
+		s := start(t, src)
+		s.Want("hello")
+		s.SendSettings(map[string]string{})
+		src.wantStart(t, "")
+		s.Want("signed_out")
+
+		s.SendSettings(map[string]string{"token": "abc"})
+		src.wantStart(t, "abc")
+		s.Want("tasks")
+	})
+
+	t.Run("a source with no settings starts at once and ignores settings", func(t *testing.T) {
+		src := newSettingsSource()
+		s := start(t, src)
+		s.Want("hello")
+		src.wantStart(t, "")
+		s.Want("tasks")
+
+		s.SendSettings(map[string]string{"token": "abc"})
+		src.wantNoStart(t)
+		src.mu.Lock()
+		defer src.mu.Unlock()
+		if len(src.configs) != 0 {
+			t.Errorf("want no Configure call, got %v", src.configs)
+		}
+	})
+
+	t.Run("settings during a sign-in start run once, after signed_in", func(t *testing.T) {
+		src := &signInSettingsSource{newSettingsSource(token), make(chan struct{}, 1), make(chan struct{})}
+		s := protocoltest.Start(t, func(ctx context.Context, in io.Reader, out io.Writer) error {
+			return protocol.ServeSource(ctx, in, out, src)
+		})
+		s.Want("hello")
+		s.SendSettings(map[string]string{})
+		src.wantStart(t, "")
+		s.Want("signed_out")
+		s.Send("sign_in")
+		<-src.entered
+
+		s.SendSettings(map[string]string{"token": "abc"})
+		src.wantNoStart(t)
+		close(src.release)
+		s.Want("signed_in")
+		src.wantStart(t, "abc")
+		src.wantNoStart(t)
+	})
 }

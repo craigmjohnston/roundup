@@ -97,6 +97,19 @@ type Info struct {
 	Icons map[string]Icon
 	// Tabs are the tabs the source puts tasks in; a source with none gets one default tab named after it.
 	Tabs []Tab
+	// Settings are the values the person gives the source, such as an API token.
+	Settings []Setting
+}
+
+// Setting is a value a source asks the person for.
+type Setting struct {
+	// ID keys the value in the values the source is configured with.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Secret masks the value as it is typed.
+	Secret bool `json:"secret,omitempty"`
+	// Help is shown beneath the field.
+	Help string `json:"help,omitempty"`
 }
 
 // Icon is an SVG a source supplies.
@@ -158,4 +171,9 @@ type Refresher interface {
 // Dismisser is implemented by sources that act on a task when the person dismisses it, such as marking it done where it came from.
 type Dismisser interface {
 	Dismiss(tab, key string)
+}
+
+// Configurer is implemented by sources that declare Info.Settings, to receive the person's setting values.
+type Configurer interface {
+	Configure(values map[string]string)
 }

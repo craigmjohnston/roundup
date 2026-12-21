@@ -20,6 +20,8 @@ type Hooks struct {
 	SignIn func(ctx context.Context) error
 	// Dismiss is told the tab and key of each task the person dismisses. When nil, dismissals are ignored.
 	Dismiss func(tab, key string)
+	// Configure receives the values of each settings message.
+	Configure func(values map[string]string)
 }
 
 // Serve speaks the protocol on in and out for one source until in closes or ctx ends, and then returns nil.
@@ -42,8 +44,18 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, info task.Info, run
 	requests := readRequests(ctx, in)
 	runDone := make(chan error, 1)
 	signInDone := make(chan error, 1)
-	running, signingIn := true, false
-	wg.Go(func() { runDone <- run(ctx, w.tasks) })
+	running, signingIn, restarting := false, false, false
+	var stopRun context.CancelFunc
+	startRun := func() {
+		var runCtx context.Context
+		runCtx, stopRun = context.WithCancel(ctx)
+		running = true
+		wg.Go(func() { runDone <- run(runCtx, w.tasks) })
+	}
+	configurable := len(info.Settings) > 0
+	if !configurable {
+		startRun()
+	}
 
 	for {
 		select {
@@ -61,13 +73,27 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, info task.Info, run
 			case typ == "sign_in" && hooks.SignIn != nil && !running && !signingIn:
 				signingIn = true
 				wg.Go(func() { signInDone <- hooks.SignIn(ctx) })
+			case typ == "settings" && configurable:
+				if hooks.Configure != nil {
+					hooks.Configure(req.Values)
+				}
+				switch {
+				case running:
+					restarting = true
+					stopRun()
+				case !signingIn:
+					startRun()
+				}
 			}
 		case err := <-runDone:
 			running = false
 			switch {
 			case ctx.Err() != nil:
 				return finish(nil)
-			case errors.Is(err, task.ErrSignedOut) && hooks.SignIn != nil:
+			case restarting:
+				restarting = false
+				startRun()
+			case errors.Is(err, task.ErrSignedOut) && (hooks.SignIn != nil || configurable):
 				if err := w.send(map[string]string{"type": "signed_out"}); err != nil {
 					return finish(err)
 				}
@@ -87,13 +113,12 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, info task.Info, run
 			if err := w.send(map[string]string{"type": "signed_in"}); err != nil {
 				return finish(err)
 			}
-			running = true
-			wg.Go(func() { runDone <- run(ctx, w.tasks) })
+			startRun()
 		}
 	}
 }
 
-// ServeSource serves src, offering refresh and sign-in when src implements them.
+// ServeSource serves src, offering refresh, sign-in, dismissal and settings when src implements them.
 func ServeSource(ctx context.Context, in io.Reader, out io.Writer, src task.Source) error {
 	var hooks Hooks
 	if r, ok := src.(task.Refresher); ok {
@@ -104,6 +129,9 @@ func ServeSource(ctx context.Context, in io.Reader, out io.Writer, src task.Sour
 	}
 	if d, ok := src.(task.Dismisser); ok {
 		hooks.Dismiss = d.Dismiss
+	}
+	if c, ok := src.(task.Configurer); ok {
+		hooks.Configure = c.Configure
 	}
 	return Serve(ctx, in, out, src.Info(), src.Run, hooks)
 }
@@ -133,9 +161,10 @@ func (w *writer) tasks(tasks []task.Task) {
 }
 
 type request struct {
-	Type string `json:"type"`
-	Tab  string `json:"tab"`
-	Key  string `json:"key"`
+	Type   string            `json:"type"`
+	Tab    string            `json:"tab"`
+	Key    string            `json:"key"`
+	Values map[string]string `json:"values"`
 }
 
 // readRequests delivers each request line from the app, and closes the channel when in ends.

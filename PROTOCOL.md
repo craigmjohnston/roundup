@@ -25,6 +25,8 @@ Add the program to the app's configuration file (see the README):
 4. When the program exits, the app logs it and starts it again 30 seconds later. The new run starts with a new `hello`; the app keeps using the description from the first one. Until the new run sends `tasks`, the app keeps showing the last list.
 5. When the app quits, the program's standard input closes. Exit when it does.
 
+A source that declares `settings` waits for a `settings` message before it starts work (see Settings).
+
 A line that is not valid JSON, or a `tasks` line whose tasks do not decode, is logged and skipped. A message with an unknown `type` is ignored without a log line, so later protocol versions can add messages.
 
 ## Messages from the program
@@ -40,7 +42,8 @@ Must be the first line.
   "icon":"mark",
   "icons":{"mark":{"svg":"<svg ...>","template":true}},
   "tabs":[{"id":"releases","name":"Releases","order":1,"counted":true,"sort":"newest"}],
-  "canSignIn":false
+  "canSignIn":false,
+  "settings":[{"id":"token","name":"API token","secret":true,"help":"Create one in the account settings."}]
 }}
 ```
 
@@ -53,6 +56,7 @@ Must be the first line.
 | `source.icons` | Named icons. Each is `{"svg": "<svg markup as a string>", "template": bool}`. A `template` icon is drawn in the text colour, so give it a single colour; any other icon is drawn in its own colours. |
 | `source.tabs` | The tabs this source puts tasks in (see Tabs). A source that lists none gets one default tab. |
 | `source.canSignIn` | `true` when the program handles `sign_in`. The app then shows a "Sign in" button while the source is signed out. |
+| `source.settings` | Values the person gives the source, such as an API token (see Settings). Leave it out when the source needs none. |
 
 ### `tasks`
 
@@ -98,7 +102,7 @@ A tone is one of `neutral` (the default), `accent`, `success`, `warning`, `dange
 
 ### `signed_out`
 
-The program cannot read its data until the person signs in. The app drops the source's tasks and shows "<name> is signed out", with a "Sign in" button when `canSignIn` is true. Send it instead of `tasks`. The app asks for nothing more from the source until the person presses "Sign in", so send `signed_out` only from a program with `canSignIn`.
+The program cannot read its data until the person signs in, or, for a program that declares `settings`, until they give it a value it needs. The app drops the source's tasks and shows "<name> is signed out", with a "Sign in" button when `canSignIn` is true, and otherwise an "Open settings" button when the source declares `settings`. Send it instead of `tasks`. The app asks for nothing more from the source until the person presses "Sign in" or saves their settings, so send `signed_out` only from a program with `canSignIn` or `settings`.
 
 ### `signed_in`
 
@@ -132,6 +136,16 @@ Check for changes now. A program that is already pushing live updates can ignore
 
 The person dismissed the task with this `key`, listed in `tab` (left out when the task has none). The app has already hidden it, so there is nothing to answer. A program can act on it where the task came from, such as marking it done, or ignore it.
 
+### `settings`
+
+```json
+{"type":"settings","values":{"token":"abc123"}}
+```
+
+Sent only to a source whose hello declares `settings`. `values` maps each setting's `id` to what the person entered; a setting they have not filled in is left out, so `values` can be `{}`.
+
+The app sends it right after the hello, with the values it has stored, and again each time the person saves their settings. Do not start work until the first one arrives. When another arrives, switch to the new values. When a value you need is missing, send `signed_out`; the next `settings` message is the cue to try again.
+
 ### `sign_in`
 
 ```json
@@ -139,6 +153,19 @@ The person dismissed the task with this `key`, listed in `tab` (left out when th
 ```
 
 Sent only when `canSignIn` is true, after the person presses "Sign in". Do whatever signing in takes, which may open a browser, then answer with `signed_in` or `sign_in_failed`. The button shows "Signing in…" until you answer.
+
+## Settings
+
+A program declares the values it needs in `source.settings`, a list of:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required. The key of the value in `settings` messages. |
+| `name` | The field's label in the app's settings window. |
+| `secret` | `true` masks the value as it is typed. |
+| `help` | A line of text shown beneath the field. |
+
+When any source declares settings, the app shows a settings button in the panel's footer. It opens a window with a field for each setting, grouped by source. The app keeps the values in the login Keychain and sends them to the source in `settings` messages. When the program is started again, the app sends them again.
 
 ## How rows are drawn
 
@@ -182,14 +209,15 @@ The person can hide tabs. The app remembers which, and keeps showing every tab's
 ### The empty and signed-out states
 
 - Until a source has sent `tasks` or `signed_out`, its tasks are not shown and the panel shows a loading state.
-- A source that is signed out shows a notice above the list: its icon, "<name> is signed out", and a "Sign in" button when `canSignIn` is true.
+- A source that is signed out shows a notice above the list: its icon, "<name> is signed out", and a "Sign in" button when `canSignIn` is true, or an "Open settings" button when it has `settings` and cannot sign in.
 
 ## Example session
 
 `>` is a line the program writes, `<` a line the app writes.
 
 ```
-> {"type":"hello","protocol":2,"source":{"id":"builds","name":"Builds","icon":"mark","icons":{"mark":{"svg":"<svg viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>","template":true}},"tabs":[{"id":"builds","name":"Builds","order":1,"counted":true}],"canSignIn":true}}
+> {"type":"hello","protocol":2,"source":{"id":"builds","name":"Builds","icon":"mark","icons":{"mark":{"svg":"<svg viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>","template":true}},"tabs":[{"id":"builds","name":"Builds","order":1,"counted":true}],"canSignIn":true,"settings":[{"id":"host","name":"Server","help":"The address of your build server."}]}}
+< {"type":"settings","values":{"host":"ci.example"}}
 > {"type":"signed_out"}
 < {"type":"sign_in"}
 > {"type":"signed_in"}
@@ -198,11 +226,11 @@ The person can hide tabs. The app remembers which, and keeps showing every tab's
 > {"type":"tasks","tasks":[]}
 ```
 
-In this session the program starts signed out and the person presses "Sign in". After the sign-in it lists a failed build and a running one in the "Builds" tab, and then, after a refresh, no builds at all.
+In this session the app has a saved server address, so it sends it at once. The program starts signed out and the person presses "Sign in". After the sign-in it lists a failed build and a running one in the "Builds" tab, and then, after a refresh, no builds at all.
 
 ## Writing a source in Go
 
-The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh`, `dismiss` and `sign_in` from the app, and a clean exit when standard input closes.
+The package `github.com/craigmjohnston/roundup/protocol` does the transport for a Go program: the hello, the `tasks` lines, the sign-in messages, `refresh`, `dismiss`, `settings` and `sign_in` from the app, and a clean exit when standard input closes.
 
 ```go
 func main() {
@@ -221,9 +249,10 @@ func main() {
 ```
 
 - `Serve(ctx, in, out, info, run, hooks)` sends the hello from `info` and calls `run`, which sends a snapshot through `update` each time the list changes and returns when `ctx` ends. It returns nil when `in` closes or `ctx` ends, and otherwise the error `run` returned.
+- `Hooks.Configure`, when set, is called with the values of each `settings` message. When `info.Settings` is not empty, `Serve` does not call `run` until the first `settings` message, and each later one calls `Configure`, then cancels `run` and starts it again. Such a program that returns `task.ErrSignedOut` is reported as signed out, and starts again on the next `settings` message, without needing `Hooks.SignIn`.
 - `Hooks.Refresh`, when set, is called for each `refresh`. `Hooks.SignIn`, when set, makes the hello say `canSignIn` and is called for each `sign_in`; its result becomes `signed_in` or `sign_in_failed`. `Hooks.Dismiss`, when set, is called with the tab and key of each `dismiss`.
 - When `run` returns `task.ErrSignedOut`, `Serve` sends `signed_out`, waits for a `sign_in`, and calls `run` again after `Hooks.SignIn` succeeds. A program with no `Hooks.SignIn` exits with that error instead.
-- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh`, `SignIn` and `Dismiss` when `src` implements `task.Refresher`, `task.SignIn` and `task.Dismisser`.
+- `ServeSource(ctx, in, out, src)` takes a `task.Source` and wires up `Refresh`, `SignIn`, `Dismiss` and `Configure` when `src` implements `task.Refresher`, `task.SignIn`, `task.Dismisser` and `task.Configurer`.
 - `protocol/protocoltest` runs a program built on `Serve` over in-memory pipes in a test, with the app's side of the conversation.
 
 Write logs to standard error, as the transport rules say; nothing else may write to standard output.
